@@ -27,6 +27,8 @@ class RejectedSample(BaseModel):
     reason: str
     chunk_id: str
     raw_text: str | None = None
+    sample_id: str | None = None
+    duplicate_of: str | None = None
 
 
 class ExportedSample(BaseModel):

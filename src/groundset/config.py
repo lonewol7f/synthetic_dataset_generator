@@ -24,6 +24,8 @@ class Config(BaseModel):
     judge: ModelConfig
     chunk_token_cap: int = Field(default=400, gt=0)
     samples_per_chunk: int = Field(default=3, gt=0)
+    dedup_threshold: float = Field(default=0.90, gt=0, le=1)
+    embedding_model: str = "sentence-transformers/all-MiniLM-L6-v2"
 
 
 def load_config(path: Path) -> Config:

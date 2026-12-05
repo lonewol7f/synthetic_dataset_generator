@@ -7,7 +7,8 @@ Newest first. Add a few lines at the top after each change: what was done, what'
 - **Done (#3, on branch `feat/groundset-v1`):** installable `groundset` package, `make check`, pre-commit hook, model client with Ollama and stub backends (retry once, then `InvalidOutput` with the raw text), YAML config loader. `groundset --help` runs.
 - **Done (#4):** `groundset run <folder>`: Markdown to chunks to factual samples to JSONL, in `runs/<run_id>/`. Library entry point is `groundset.run`.
 - **Open:** `run` adds `--config` and `--runs-dir`, and config adds `samples_per_chunk`; none are in the spec, so they need approval. Tokens are counted as whitespace words.
-- **Next:** #5 (dedup).
+- **Done (#5):** dedup within a sample type with `fastembed` (`dedup_threshold` 0.90, `embedding_model` in config); duplicates go to rejected samples with `duplicate_of`. `make eval` does not exist yet (#15), so no before/after eval was run.
+- **Next:** #6 (judge), #7, #8, #9 are unblocked. Add a per-sample-type dedup test when a second sample type lands (#9). `dedup.py` imports numpy, which comes in through fastembed.
 
 - **Done:** wrote the process and learnings docs. Settled the v1 design in a grilling session: spec in issue #2, terms in `GLOSSARY.md`, ADR-0001 (benchmark first) and ADR-0002 (seed examples are not grounding). Renamed to `groundset`, since `synthgen` is taken on PyPI. No code yet.
 - **Next:** spec #2 is split into tickets #3 to #16 (sub-issues of #2, with blocking links). Start with #3 (skeleton and model client), then #4 (tracer bullet). #15 (`make eval`) needs me to pick and label the fixtures.

@@ -9,6 +9,7 @@ from pydantic import BaseModel
 from groundset.config import Config
 from groundset.models.client import ModelClient
 from groundset.pipeline.chunk import chunk_document
+from groundset.pipeline.dedup import dedup
 from groundset.pipeline.export import to_exported
 from groundset.pipeline.generate import generate_factual
 from groundset.pipeline.records import Chunk
@@ -34,8 +35,11 @@ def run(config: Config, sources: list[Path], client: ModelClient, run_dir: Path)
     _write_jsonl(run_dir / "chunks.jsonl", chunks)
     samples, rejected = generate_factual(chunks, client, config)
     _write_jsonl(run_dir / "generated.jsonl", samples)
+    deduped, duplicates = dedup(samples, config.dedup_threshold, config.embedding_model)
+    _write_jsonl(run_dir / "deduped.jsonl", deduped)
+    rejected = rejected + duplicates
     _write_jsonl(run_dir / "rejected.jsonl", rejected)
-    exported = to_exported(samples, chunks)
+    exported = to_exported(deduped, chunks)
     _write_jsonl(run_dir / "export" / "benchmark.jsonl", exported)
     counts: dict[str, Counter[str]] = {}
     for item in rejected:

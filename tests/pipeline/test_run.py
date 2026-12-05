@@ -1,4 +1,3 @@
-import json
 from pathlib import Path
 
 import yaml
@@ -6,15 +5,7 @@ import yaml
 from groundset.models.client import ModelClient
 from groundset.models.stub import StubBackend
 from groundset.pipeline.runner import run
-from tests.pipeline.conftest import make_config
-
-
-def read_jsonl(path: Path) -> list[dict[str, object]]:
-    return [json.loads(line) for line in path.read_text().splitlines()]
-
-
-def reply(question: str, answer: str) -> str:
-    return json.dumps({"samples": [{"question": question, "answer": answer}]})
+from tests.pipeline.conftest import make_config, read_jsonl, reply
 
 
 def test_run_exports_factual_samples_as_jsonl(tea: Path, tmp_path: Path) -> None:

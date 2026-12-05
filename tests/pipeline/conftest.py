@@ -1,3 +1,4 @@
+import json
 from pathlib import Path
 
 import pytest
@@ -23,3 +24,11 @@ def make_config(**overrides: object) -> Config:
         "judge": ModelConfig(provider="ollama", model="judge-model"),
     }
     return Config.model_validate(base | overrides)
+
+
+def read_jsonl(path: Path) -> list[dict[str, object]]:
+    return [json.loads(line) for line in path.read_text().splitlines()]
+
+
+def reply(question: str, answer: str) -> str:
+    return json.dumps({"samples": [{"question": question, "answer": answer}]})

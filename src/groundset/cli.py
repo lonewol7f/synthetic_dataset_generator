@@ -1,15 +1,17 @@
 from collections.abc import Iterator
 from contextlib import contextmanager
 from pathlib import Path
-from typing import Annotated
+from typing import Annotated, Literal
 
 import typer
 
-from groundset.config import ConfigError, load_config
+from groundset.config import Config, ConfigError, load_config
+from groundset.models.budget import CallBudget, MaxCallsReached
 from groundset.models.client import BackendError
 from groundset.models.factory import build_client
 from groundset.pipeline import stages
 from groundset.pipeline.chunk import EmptyPageError
+from groundset.pipeline.estimate import estimate
 from groundset.pipeline.runner import NoSourcesError, find_sources, new_run_dir, run
 from groundset.pipeline.seeds import SeedError
 from groundset.pipeline.stages import MissingInputError
@@ -23,6 +25,7 @@ app = typer.Typer(
 RunDirArg = Annotated[Path, typer.Argument(help="Run directory.")]
 ForceOpt = Annotated[bool, typer.Option("--force", help="Rerun even if the output exists.")]
 ConfigOpt = Annotated[Path, typer.Option(help="YAML config file.")]
+YesOpt = Annotated[bool, typer.Option("--yes", help="Skip the cost and privacy confirmation.")]
 
 
 @contextmanager
@@ -36,9 +39,33 @@ def _friendly_errors() -> Iterator[None]:
         MissingInputError,
         EmptyPageError,
         SeedError,
+        MaxCallsReached,
     ) as err:
         typer.echo(str(err), err=True)
         raise typer.Exit(1) from err
+
+
+def _gate(
+    config: Config, run_dir: Path, used: set[Literal["generate", "judge"]], *, yes: bool
+) -> None:
+    """Before any call to a non-Ollama provider: show calls, tokens and host, then ask."""
+    stages.require(run_dir, stages.CHUNKS, "ingest")
+    plan = estimate(config, run_dir, used)
+    if not plan.remote:
+        return
+    typer.echo(f"This run makes up to about {plan.calls} model calls and ~{plan.tokens} tokens")
+    typer.echo("(a rough estimate; retries are not counted). Text from your documents is sent to:")
+    for role, model in plan.remote:
+        typer.echo(f"  {role}: {model.model} at {model.host}")
+    if yes:
+        return
+    try:
+        confirmed = typer.confirm("Continue?")
+    except typer.Abort:
+        confirmed = False
+    if not confirmed:
+        typer.echo("No model calls were made.")
+        raise typer.Exit(1)
 
 
 def _report(stage: str, ran: bool) -> None:
@@ -65,11 +92,12 @@ def ingest_command(
 
 
 @app.command("generate")
-def generate_command(run_dir: RunDirArg, force: ForceOpt = False) -> None:
-    """Generate factual samples from the chunks."""
+def generate_command(run_dir: RunDirArg, force: ForceOpt = False, yes: YesOpt = False) -> None:
+    """Generate samples from the chunks."""
     with _friendly_errors():
         loaded = stages.load_run_config(run_dir)
-        client = build_client(loaded.generator)
+        _gate(loaded, run_dir, {"generate"}, yes=yes)
+        client = build_client(loaded.generator).with_budget(CallBudget(loaded.max_calls))
         _report("generate", stages.generate(loaded, client, run_dir, force=force))
 
 
@@ -81,11 +109,13 @@ def dedup_command(run_dir: RunDirArg, force: ForceOpt = False) -> None:
 
 
 @app.command("judge")
-def judge_command(run_dir: RunDirArg, force: ForceOpt = False) -> None:
+def judge_command(run_dir: RunDirArg, force: ForceOpt = False, yes: YesOpt = False) -> None:
     """Score samples with the judge model."""
     with _friendly_errors():
         loaded = stages.load_run_config(run_dir)
-        _report("judge", stages.judge(loaded, build_client(loaded.judge), run_dir, force=force))
+        _gate(loaded, run_dir, {"judge"}, yes=yes)
+        client = build_client(loaded.judge).with_budget(CallBudget(loaded.max_calls))
+        _report("judge", stages.judge(loaded, client, run_dir, force=force))
 
 
 @app.command("export")
@@ -106,18 +136,22 @@ def run_command(
         Path | None, typer.Option(help="Resume this run directory instead of starting a new run.")
     ] = None,
     force: ForceOpt = False,
+    yes: YesOpt = False,
 ) -> None:
     """Run every stage, skipping stages that already finished."""
     with _friendly_errors():
         resuming = run_dir is not None and (run_dir / stages.CONFIG).exists()
         loaded = stages.load_run_config(run_dir) if resuming and run_dir else load_config(config)
+        sources = find_sources(folder)
+        target = run_dir or new_run_dir(runs_dir)
         result = run(
             loaded,
-            find_sources(folder),
+            sources,
             build_client(loaded.generator),
-            run_dir or new_run_dir(runs_dir),
+            target,
             judge_client=build_client(loaded.judge),
             force=force,
+            before_model_calls=lambda: _gate(loaded, target, {"generate", "judge"}, yes=yes),
         )
     for warning in result.warnings:
         typer.echo(f"Warning: {warning}", err=True)

@@ -11,7 +11,7 @@ from groundset.pipeline.generate import generate_samples
 from groundset.pipeline.judge import judge_samples
 from groundset.pipeline.records import Chunk, JudgedSample, Sample
 from groundset.pipeline.seeds import load_seeds
-from groundset.pipeline.store import read_jsonl, replace_rejected, write_jsonl
+from groundset.pipeline.store import Progress, read_jsonl, replace_rejected, write_jsonl
 
 CONFIG = "config.yaml"
 CHUNKS = "chunks.jsonl"
@@ -25,7 +25,7 @@ class MissingInputError(Exception):
     """A stage was run before the stage that produces its input."""
 
 
-def _require(run_dir: Path, filename: str | Path, earlier_stage: str) -> None:
+def require(run_dir: Path, filename: str | Path, earlier_stage: str) -> None:
     if not (run_dir / filename).exists():
         raise MissingInputError(
             f"{run_dir / filename} does not exist. Run `groundset {earlier_stage}` on "
@@ -35,7 +35,7 @@ def _require(run_dir: Path, filename: str | Path, earlier_stage: str) -> None:
 
 def load_run_config(run_dir: Path) -> Config:
     """The config snapshot that `ingest` wrote into the run directory."""
-    _require(run_dir, CONFIG, "ingest")
+    require(run_dir, CONFIG, "ingest")
     return load_config(run_dir / CONFIG)
 
 
@@ -63,18 +63,22 @@ def ingest(config: Config, sources: list[Path], run_dir: Path, *, force: bool = 
 def generate(config: Config, client: ModelClient, run_dir: Path, *, force: bool = False) -> bool:
     if _is_current(run_dir, GENERATED, CHUNKS) and not force:
         return False
-    _require(run_dir, CHUNKS, "ingest")
+    require(run_dir, CHUNKS, "ingest")
     chunks = read_jsonl(run_dir / CHUNKS, Chunk)
-    samples, rejected = generate_samples(chunks, client, config, load_seeds(config.seed_file))
+    progress = Progress(run_dir, "generate", run_dir / CHUNKS, force=force)
+    samples, rejected = generate_samples(
+        chunks, client, config, load_seeds(config.seed_file), progress.done, progress.add
+    )
     replace_rejected(run_dir, "generate", rejected)
     write_jsonl(run_dir / GENERATED, samples)
+    progress.finish()
     return True
 
 
 def dedup(config: Config, run_dir: Path, *, force: bool = False) -> bool:
     if _is_current(run_dir, DEDUPED, GENERATED) and not force:
         return False
-    _require(run_dir, GENERATED, "generate")
+    require(run_dir, GENERATED, "generate")
     samples = read_jsonl(run_dir / GENERATED, Sample)
     kept, rejected = dedup_samples(
         samples, config.dedup_threshold, config.embedding_model, load_seeds(config.seed_file)
@@ -87,19 +91,23 @@ def dedup(config: Config, run_dir: Path, *, force: bool = False) -> bool:
 def judge(config: Config, client: ModelClient, run_dir: Path, *, force: bool = False) -> bool:
     if _is_current(run_dir, JUDGED, DEDUPED) and not force:
         return False
-    _require(run_dir, DEDUPED, "dedup")
+    require(run_dir, DEDUPED, "dedup")
     chunks = read_jsonl(run_dir / CHUNKS, Chunk)
     samples = read_jsonl(run_dir / DEDUPED, Sample)
-    judged, rejected = judge_samples(samples, chunks, client, config.judge_thresholds)
+    progress = Progress(run_dir, "judge", run_dir / DEDUPED, force=force)
+    judged, rejected = judge_samples(
+        samples, chunks, client, config.judge_thresholds, progress.done, progress.add
+    )
     replace_rejected(run_dir, "judge", rejected)
     write_jsonl(run_dir / JUDGED, judged)
+    progress.finish()
     return True
 
 
 def export(run_dir: Path, *, force: bool = False) -> bool:
     if _is_current(run_dir, EXPORT, JUDGED) and not force:
         return False
-    _require(run_dir, JUDGED, "judge")
+    require(run_dir, JUDGED, "judge")
     chunks = read_jsonl(run_dir / CHUNKS, Chunk)
     judged = read_jsonl(run_dir / JUDGED, JudgedSample)
     write_jsonl(run_dir / EXPORT, to_exported(judged, chunks))

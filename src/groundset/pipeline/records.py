@@ -54,3 +54,15 @@ class ExportedSample(BaseModel):
     chunk_id: str
     source_document: str
     meta: dict[str, str]
+
+
+class ProgressUnit(BaseModel):
+    """The result of one model-calling unit of a stage, saved as soon as it finishes.
+
+    A generate unit is one chunk and sample type; a judge unit is one sample.
+    """
+
+    key: str
+    samples: list[Sample] = []
+    judged: list[JudgedSample] = []
+    rejected: list[RejectedSample] = []

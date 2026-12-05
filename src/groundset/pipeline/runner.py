@@ -1,10 +1,12 @@
 from collections import Counter
+from collections.abc import Callable
 from datetime import datetime
 from pathlib import Path
 
 from pydantic import BaseModel
 
 from groundset.config import Config
+from groundset.models.budget import CallBudget
 from groundset.models.client import ModelClient
 from groundset.pipeline import stages
 from groundset.pipeline.chunk import SOURCE_SUFFIXES
@@ -80,10 +82,19 @@ def run(
     *,
     judge_client: ModelClient,
     force: bool = False,
+    before_model_calls: Callable[[], None] = lambda: None,
 ) -> RunResult:
-    """Run every stage in order. A stage whose output exists is skipped unless forced."""
+    """Run every stage in order. A stage whose output exists is skipped unless forced.
+
+    `before_model_calls` runs after ingest and before the first model call (the CLI gate).
+    """
+    budget = CallBudget(config.max_calls)
+    client = client.with_budget(budget)
+    judge_client = judge_client.with_budget(budget)
+    ingested = stages.ingest(config, sources, run_dir, force=force)
+    before_model_calls()
     ran = {
-        "ingest": stages.ingest(config, sources, run_dir, force=force),
+        "ingest": ingested,
         "generate": stages.generate(config, client, run_dir, force=force),
         "dedup": stages.dedup(config, run_dir, force=force),
         "judge": stages.judge(config, judge_client, run_dir, force=force),

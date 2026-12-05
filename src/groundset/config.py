@@ -2,7 +2,7 @@ from pathlib import Path
 from typing import Literal
 
 import yaml
-from pydantic import BaseModel, ConfigDict, Field, ValidationError, field_validator
+from pydantic import BaseModel, ConfigDict, Field, ValidationError, field_validator, model_validator
 
 GeneratedType = Literal["factual", "reasoning"]
 
@@ -14,9 +14,19 @@ class ConfigError(Exception):
 class ModelConfig(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
-    provider: Literal["ollama"]
+    provider: Literal["ollama", "openai"]
     model: str = Field(min_length=1)
-    host: str = "http://localhost:11434"
+    host: str = ""
+    api_key_env: str = ""
+
+    @model_validator(mode="after")
+    def _provider_defaults(self) -> "ModelConfig":
+        if self.provider == "ollama":
+            self.host = self.host or "http://localhost:11434"
+        else:
+            self.host = self.host or "https://api.openai.com/v1"
+            self.api_key_env = self.api_key_env or "OPENAI_API_KEY"
+        return self
 
 
 class JudgeThresholds(BaseModel):
@@ -41,6 +51,7 @@ class Config(BaseModel):
     judge_thresholds: JudgeThresholds = JudgeThresholds()
     dedup_threshold: float = Field(default=0.90, gt=0, le=1)
     seed_file: Path | None = None
+    max_calls: int | None = Field(default=None, gt=0)
     embedding_model: str = "sentence-transformers/all-MiniLM-L6-v2"
 
     @field_validator("type_mix")

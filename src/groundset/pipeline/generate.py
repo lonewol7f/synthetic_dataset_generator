@@ -1,11 +1,12 @@
 import math
+from collections.abc import Callable
 from importlib import resources
 
 from pydantic import BaseModel
 
 from groundset.config import Config, GeneratedType
 from groundset.models.client import InvalidOutput, ModelClient
-from groundset.pipeline.records import Chunk, RejectedSample, Sample
+from groundset.pipeline.records import Chunk, ProgressUnit, RejectedSample, Sample
 from groundset.pipeline.seeds import Seed
 
 PROMPT_VERSIONS: dict[GeneratedType, str] = {"factual": "factual.v1", "reasoning": "reasoning.v1"}
@@ -41,52 +42,70 @@ def _prompt(sample_type: GeneratedType, chunk: Chunk, count: int, seeds: list[Se
     return prompt + examples.replace("{examples}", lines)
 
 
-def _per_chunk(config: Config, share: float, chunk_count: int) -> int:
+def per_chunk(config: Config, share: float, chunk_count: int) -> int:
     """Ask for a little more than the target, spread over the chunks."""
     wanted = config.target_samples * share * config.overgenerate
     return max(1, math.ceil(wanted / chunk_count))
 
 
+def _generate_unit(
+    chunk: Chunk,
+    sample_type: GeneratedType,
+    count: int,
+    client: ModelClient,
+    seeds: list[Seed],
+) -> ProgressUnit:
+    key = f"{chunk.id}|{sample_type}"
+    result = client.generate(_prompt(sample_type, chunk, count, seeds), _Reply)
+    if isinstance(result, InvalidOutput):
+        rejection = RejectedSample(
+            stage="generate",
+            reason=InvalidOutput.reason,
+            chunk_id=chunk.id,
+            sample_type=sample_type,
+            raw_text=result.raw_text,
+        )
+        return ProgressUnit(key=key, rejected=[rejection])
+    if not result.samples:
+        rejection = RejectedSample(
+            stage="generate", reason="no_samples", chunk_id=chunk.id, sample_type=sample_type
+        )
+        return ProgressUnit(key=key, rejected=[rejection])
+    samples = [
+        Sample(
+            id=f"{chunk.id}-{sample_type}-{index}",
+            question=draft.question,
+            answer=draft.answer,
+            sample_type=sample_type,
+            chunk_id=chunk.id,
+            generator_model=client.model,
+            prompt_version=_prompt_version(sample_type, seeds),
+        )
+        for index, draft in enumerate(result.samples)
+    ]
+    return ProgressUnit(key=key, samples=samples)
+
+
 def generate_samples(
-    chunks: list[Chunk], client: ModelClient, config: Config, seeds: list[Seed]
+    chunks: list[Chunk],
+    client: ModelClient,
+    config: Config,
+    seeds: list[Seed],
+    done: dict[str, ProgressUnit],
+    on_unit: Callable[[ProgressUnit], None],
 ) -> tuple[list[Sample], list[RejectedSample]]:
+    """Generate for every chunk and type. Units in `done` are reused, new ones go to `on_unit`."""
     samples: list[Sample] = []
     rejected: list[RejectedSample] = []
     for chunk in chunks:
         for sample_type, share in config.type_mix.items():
-            count = _per_chunk(config, share, len(chunks))
-            result = client.generate(_prompt(sample_type, chunk, count, seeds), _Reply)
-            if isinstance(result, InvalidOutput):
-                rejected.append(
-                    RejectedSample(
-                        stage="generate",
-                        reason=InvalidOutput.reason,
-                        chunk_id=chunk.id,
-                        sample_type=sample_type,
-                        raw_text=result.raw_text,
-                    )
-                )
-                continue
-            if not result.samples:
-                rejected.append(
-                    RejectedSample(
-                        stage="generate",
-                        reason="no_samples",
-                        chunk_id=chunk.id,
-                        sample_type=sample_type,
-                    )
-                )
-                continue
-            for index, draft in enumerate(result.samples):
-                samples.append(
-                    Sample(
-                        id=f"{chunk.id}-{sample_type}-{index}",
-                        question=draft.question,
-                        answer=draft.answer,
-                        sample_type=sample_type,
-                        chunk_id=chunk.id,
-                        generator_model=client.model,
-                        prompt_version=_prompt_version(sample_type, seeds),
-                    )
-                )
+            key = f"{chunk.id}|{sample_type}"
+            if key in done:
+                unit = done[key]
+            else:
+                count = per_chunk(config, share, len(chunks))
+                unit = _generate_unit(chunk, sample_type, count, client, seeds)
+                on_unit(unit)
+            samples.extend(unit.samples)
+            rejected.extend(unit.rejected)
     return samples, rejected

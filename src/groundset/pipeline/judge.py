@@ -1,10 +1,18 @@
+from collections.abc import Callable
 from importlib import resources
 
 from pydantic import BaseModel
 
 from groundset.config import JudgeThresholds
 from groundset.models.client import InvalidOutput, ModelClient
-from groundset.pipeline.records import Chunk, CriterionScore, JudgedSample, RejectedSample, Sample
+from groundset.pipeline.records import (
+    Chunk,
+    CriterionScore,
+    JudgedSample,
+    ProgressUnit,
+    RejectedSample,
+    Sample,
+)
 
 RUBRIC_VERSIONS: dict[str, str] = {
     "factual": "judge_factual.v1",
@@ -30,49 +38,60 @@ def _prompt(sample: Sample, chunk: Chunk) -> str:
     )
 
 
+def _judge_unit(
+    sample: Sample, chunk: Chunk, client: ModelClient, thresholds: JudgeThresholds
+) -> ProgressUnit:
+    result = client.generate(_prompt(sample, chunk), _Verdict)
+    if isinstance(result, InvalidOutput):
+        invalid = RejectedSample(
+            stage="judge",
+            reason=InvalidOutput.reason,
+            chunk_id=sample.chunk_id,
+            sample_id=sample.id,
+            raw_text=result.raw_text,
+        )
+        return ProgressUnit(key=sample.id, rejected=[invalid])
+    scores = result.model_dump()
+    failed = [
+        name for name, minimum in thresholds.model_dump().items() if scores[name]["score"] < minimum
+    ]
+    if failed:
+        below = RejectedSample(
+            stage="judge",
+            reason="below_threshold",
+            chunk_id=sample.chunk_id,
+            sample_id=sample.id,
+            failed_criteria=failed,
+            scores=scores,
+        )
+        return ProgressUnit(key=sample.id, rejected=[below])
+    judged = JudgedSample(
+        **sample.model_dump(),
+        scores=scores,
+        judge_model=client.model,
+        rubric_version=RUBRIC_VERSIONS[sample.sample_type],
+    )
+    return ProgressUnit(key=sample.id, judged=[judged])
+
+
 def judge_samples(
-    samples: list[Sample], chunks: list[Chunk], client: ModelClient, thresholds: JudgeThresholds
+    samples: list[Sample],
+    chunks: list[Chunk],
+    client: ModelClient,
+    thresholds: JudgeThresholds,
+    done: dict[str, ProgressUnit],
+    on_unit: Callable[[ProgressUnit], None],
 ) -> tuple[list[JudgedSample], list[RejectedSample]]:
+    """Judge every sample. Units in `done` are reused, new ones go to `on_unit`."""
     by_id = {chunk.id: chunk for chunk in chunks}
     judged: list[JudgedSample] = []
     rejected: list[RejectedSample] = []
     for sample in samples:
-        result = client.generate(_prompt(sample, by_id[sample.chunk_id]), _Verdict)
-        if isinstance(result, InvalidOutput):
-            rejected.append(
-                RejectedSample(
-                    stage="judge",
-                    reason=InvalidOutput.reason,
-                    chunk_id=sample.chunk_id,
-                    sample_id=sample.id,
-                    raw_text=result.raw_text,
-                )
-            )
-            continue
-        scores = result.model_dump()
-        failed = [
-            name
-            for name, minimum in thresholds.model_dump().items()
-            if scores[name]["score"] < minimum
-        ]
-        if failed:
-            rejected.append(
-                RejectedSample(
-                    stage="judge",
-                    reason="below_threshold",
-                    chunk_id=sample.chunk_id,
-                    sample_id=sample.id,
-                    failed_criteria=failed,
-                    scores=scores,
-                )
-            )
-            continue
-        judged.append(
-            JudgedSample(
-                **sample.model_dump(),
-                scores=scores,
-                judge_model=client.model,
-                rubric_version=RUBRIC_VERSIONS[sample.sample_type],
-            )
-        )
+        if sample.id in done:
+            unit = done[sample.id]
+        else:
+            unit = _judge_unit(sample, by_id[sample.chunk_id], client, thresholds)
+            on_unit(unit)
+        judged.extend(unit.judged)
+        rejected.extend(unit.rejected)
     return judged, rejected

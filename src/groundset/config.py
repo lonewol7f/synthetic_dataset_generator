@@ -40,6 +40,7 @@ class Config(BaseModel):
     overgenerate: float = Field(default=1.25, ge=1)
     judge_thresholds: JudgeThresholds = JudgeThresholds()
     dedup_threshold: float = Field(default=0.90, gt=0, le=1)
+    seed_file: Path | None = None
     embedding_model: str = "sentence-transformers/all-MiniLM-L6-v2"
 
     @field_validator("type_mix")

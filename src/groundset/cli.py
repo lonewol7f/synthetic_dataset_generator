@@ -11,6 +11,7 @@ from groundset.models.factory import build_client
 from groundset.pipeline import stages
 from groundset.pipeline.chunk import EmptyPageError
 from groundset.pipeline.runner import NoSourcesError, find_sources, new_run_dir, run
+from groundset.pipeline.seeds import SeedError
 from groundset.pipeline.stages import MissingInputError
 
 app = typer.Typer(
@@ -28,7 +29,14 @@ ConfigOpt = Annotated[Path, typer.Option(help="YAML config file.")]
 def _friendly_errors() -> Iterator[None]:
     try:
         yield
-    except (NoSourcesError, ConfigError, BackendError, MissingInputError, EmptyPageError) as err:
+    except (
+        NoSourcesError,
+        ConfigError,
+        BackendError,
+        MissingInputError,
+        EmptyPageError,
+        SeedError,
+    ) as err:
         typer.echo(str(err), err=True)
         raise typer.Exit(1) from err
 

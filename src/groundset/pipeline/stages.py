@@ -10,6 +10,7 @@ from groundset.pipeline.export import to_exported
 from groundset.pipeline.generate import generate_samples
 from groundset.pipeline.judge import judge_samples
 from groundset.pipeline.records import Chunk, JudgedSample, Sample
+from groundset.pipeline.seeds import load_seeds
 from groundset.pipeline.store import read_jsonl, replace_rejected, write_jsonl
 
 CONFIG = "config.yaml"
@@ -64,7 +65,7 @@ def generate(config: Config, client: ModelClient, run_dir: Path, *, force: bool 
         return False
     _require(run_dir, CHUNKS, "ingest")
     chunks = read_jsonl(run_dir / CHUNKS, Chunk)
-    samples, rejected = generate_samples(chunks, client, config)
+    samples, rejected = generate_samples(chunks, client, config, load_seeds(config.seed_file))
     replace_rejected(run_dir, "generate", rejected)
     write_jsonl(run_dir / GENERATED, samples)
     return True
@@ -75,7 +76,9 @@ def dedup(config: Config, run_dir: Path, *, force: bool = False) -> bool:
         return False
     _require(run_dir, GENERATED, "generate")
     samples = read_jsonl(run_dir / GENERATED, Sample)
-    kept, rejected = dedup_samples(samples, config.dedup_threshold, config.embedding_model)
+    kept, rejected = dedup_samples(
+        samples, config.dedup_threshold, config.embedding_model, load_seeds(config.seed_file)
+    )
     replace_rejected(run_dir, "dedup", rejected)
     write_jsonl(run_dir / DEDUPED, kept)
     return True

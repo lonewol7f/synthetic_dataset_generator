@@ -5,6 +5,7 @@ import numpy as np
 from fastembed import TextEmbedding
 
 from groundset.pipeline.records import RejectedSample, Sample
+from groundset.pipeline.seeds import Seed
 
 
 @cache
@@ -13,20 +14,26 @@ def _embedder(model_name: str) -> TextEmbedding:
 
 
 def dedup(
-    samples: list[Sample], threshold: float, embedding_model: str
+    samples: list[Sample], threshold: float, embedding_model: str, seeds: list[Seed]
 ) -> tuple[list[Sample], list[RejectedSample]]:
-    """Keep the first of each group of similar questions, compared within one sample type."""
+    """Keep the first of each group of similar questions, compared within one sample type.
+
+    Seed questions come first, so a sample that duplicates a seed is always the one dropped.
+    """
     if not samples:
         return [], []
-    vectors = np.array(
-        list(_embedder(embedding_model).embed([s.question for s in samples])), dtype=float
-    )
+    questions = [seed.question for seed in seeds] + [s.question for s in samples]
+    ids = [seed.id for seed in seeds] + [s.id for s in samples]
+    types = [seed.sample_type for seed in seeds] + [s.sample_type for s in samples]
+    vectors = np.array(list(_embedder(embedding_model).embed(questions)), dtype=float)
     vectors /= np.linalg.norm(vectors, axis=1, keepdims=True)
     kept_by_type: dict[str, list[int]] = defaultdict(list)
+    for index in range(len(seeds)):
+        kept_by_type[types[index]].append(index)
     kept: list[Sample] = []
     rejected: list[RejectedSample] = []
-    for index, sample in enumerate(samples):
-        earlier = kept_by_type[sample.sample_type]
+    for index, sample in enumerate(samples, start=len(seeds)):
+        earlier = kept_by_type[types[index]]
         if earlier:
             similarity = vectors[earlier] @ vectors[index]
             best = int(np.argmax(similarity))
@@ -37,7 +44,7 @@ def dedup(
                         reason="duplicate",
                         chunk_id=sample.chunk_id,
                         sample_id=sample.id,
-                        duplicate_of=samples[earlier[best]].id,
+                        duplicate_of=ids[earlier[best]],
                     )
                 )
                 continue

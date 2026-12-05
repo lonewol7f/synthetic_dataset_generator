@@ -1,6 +1,13 @@
+from pathlib import Path
+
 from typer.testing import CliRunner
 
 from groundset.cli import app
+
+CONFIG = """
+generator: {provider: ollama, model: gen}
+judge: {provider: ollama, model: judge}
+"""
 
 
 def test_help_runs() -> None:
@@ -8,3 +15,26 @@ def test_help_runs() -> None:
 
     assert result.exit_code == 0
     assert "groundset" in result.output.lower()
+
+
+def test_help_lists_the_stage_commands() -> None:
+    result = CliRunner().invoke(app, ["--help"])
+
+    for command in ("ingest", "generate", "dedup", "judge", "export", "run"):
+        assert command in result.output
+
+
+def test_ingest_takes_a_run_directory_and_skips_unless_forced(tmp_path: Path) -> None:
+    config = tmp_path / "config.yaml"
+    config.write_text(CONFIG)
+    docs = Path(__file__).parent / "fixtures" / "docs"
+    run_dir = tmp_path / "run-1"
+    args = ["ingest", str(run_dir), str(docs), "--config", str(config)]
+
+    first = CliRunner().invoke(app, args)
+    second = CliRunner().invoke(app, args)
+    forced = CliRunner().invoke(app, [*args, "--force"])
+
+    assert first.exit_code == 0 and (run_dir / "chunks.jsonl").exists()
+    assert "skipped" in second.output.lower()
+    assert "skipped" not in forced.output.lower()

@@ -1,7 +1,9 @@
+from collections.abc import Sequence
+
 from groundset.pipeline.records import Chunk, ExportedSample, Sample
 
 
-def to_exported(samples: list[Sample], chunks: list[Chunk]) -> list[ExportedSample]:
+def to_exported(samples: Sequence[Sample], chunks: Sequence[Chunk]) -> list[ExportedSample]:
     by_id = {chunk.id: chunk for chunk in chunks}
     return [
         ExportedSample(

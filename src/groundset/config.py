@@ -17,6 +17,16 @@ class ModelConfig(BaseModel):
     host: str = "http://localhost:11434"
 
 
+class JudgeThresholds(BaseModel):
+    """Minimum score per criterion; a sample below any one of them is rejected."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    faithfulness: int = Field(default=4, ge=1, le=5)
+    clarity: int = Field(default=4, ge=1, le=5)
+    answer_correctness: int = Field(default=4, ge=1, le=5)
+
+
 class Config(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
@@ -24,6 +34,7 @@ class Config(BaseModel):
     judge: ModelConfig
     chunk_token_cap: int = Field(default=400, gt=0)
     samples_per_chunk: int = Field(default=3, gt=0)
+    judge_thresholds: JudgeThresholds = JudgeThresholds()
     dedup_threshold: float = Field(default=0.90, gt=0, le=1)
     embedding_model: str = "sentence-transformers/all-MiniLM-L6-v2"
 

@@ -33,8 +33,16 @@ def run_command(
         sources = find_sources(folder)
         run_dir = new_run_dir(runs_dir)
         loaded = load_config(config)
-        result = run(loaded, sources, build_client(loaded.generator), run_dir)
+        result = run(
+            loaded,
+            sources,
+            build_client(loaded.generator),
+            run_dir,
+            judge_client=build_client(loaded.judge),
+        )
     except (NoSourcesError, ConfigError, BackendError) as err:
         typer.echo(str(err), err=True)
         raise typer.Exit(1) from err
+    for warning in result.warnings:
+        typer.echo(f"Warning: {warning}", err=True)
     typer.echo(f"Run {run_dir}: {result.accepted} accepted, rejected {result.rejected}")

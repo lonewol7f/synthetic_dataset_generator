@@ -1,6 +1,6 @@
 from typing import Literal
 
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 
 SampleType = Literal["factual", "reasoning", "false_premise", "unanswerable"]
 
@@ -22,6 +22,17 @@ class Sample(BaseModel):
     prompt_version: str
 
 
+class CriterionScore(BaseModel):
+    score: int = Field(ge=1, le=5)
+    rationale: str
+
+
+class JudgedSample(Sample):
+    scores: dict[str, CriterionScore]
+    judge_model: str
+    rubric_version: str
+
+
 class RejectedSample(BaseModel):
     stage: str
     reason: str
@@ -29,6 +40,8 @@ class RejectedSample(BaseModel):
     raw_text: str | None = None
     sample_id: str | None = None
     duplicate_of: str | None = None
+    failed_criteria: list[str] | None = None
+    scores: dict[str, CriterionScore] | None = None
 
 
 class ExportedSample(BaseModel):

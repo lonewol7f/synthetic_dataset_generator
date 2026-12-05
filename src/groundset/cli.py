@@ -9,6 +9,7 @@ from groundset.config import ConfigError, load_config
 from groundset.models.client import BackendError
 from groundset.models.factory import build_client
 from groundset.pipeline import stages
+from groundset.pipeline.chunk import EmptyPageError
 from groundset.pipeline.runner import NoSourcesError, find_sources, new_run_dir, run
 from groundset.pipeline.stages import MissingInputError
 
@@ -27,7 +28,7 @@ ConfigOpt = Annotated[Path, typer.Option(help="YAML config file.")]
 def _friendly_errors() -> Iterator[None]:
     try:
         yield
-    except (NoSourcesError, ConfigError, BackendError, MissingInputError) as err:
+    except (NoSourcesError, ConfigError, BackendError, MissingInputError, EmptyPageError) as err:
         typer.echo(str(err), err=True)
         raise typer.Exit(1) from err
 
@@ -44,7 +45,7 @@ def main() -> None:
 @app.command("ingest")
 def ingest_command(
     run_dir: RunDirArg,
-    folder: Annotated[Path, typer.Argument(help="Folder of Markdown source documents.")],
+    folder: Annotated[Path, typer.Argument(help="Folder of Markdown or PDF source documents.")],
     config: ConfigOpt = Path("groundset.yaml"),
     force: ForceOpt = False,
 ) -> None:
@@ -88,7 +89,7 @@ def export_command(run_dir: RunDirArg, force: ForceOpt = False) -> None:
 
 @app.command("run")
 def run_command(
-    folder: Annotated[Path, typer.Argument(help="Folder of Markdown source documents.")],
+    folder: Annotated[Path, typer.Argument(help="Folder of Markdown or PDF source documents.")],
     config: ConfigOpt = Path("groundset.yaml"),
     runs_dir: Annotated[Path, typer.Option(help="Where new run directories are created.")] = Path(
         "runs"

@@ -7,6 +7,7 @@ from pydantic import BaseModel
 from groundset.config import Config
 from groundset.models.client import ModelClient
 from groundset.pipeline import stages
+from groundset.pipeline.chunk import SOURCE_SUFFIXES
 from groundset.pipeline.records import ExportedSample, RejectedSample
 from groundset.pipeline.store import REJECTED, read_jsonl
 
@@ -20,13 +21,15 @@ class RunResult(BaseModel):
 
 
 class NoSourcesError(Exception):
-    """The source folder holds no Markdown files."""
+    """The source folder holds no Markdown or PDF files."""
 
 
 def find_sources(folder: Path) -> list[Path]:
-    sources = sorted(folder.glob("*.md"))
+    sources = sorted(p for p in folder.iterdir() if p.suffix.lower() in SOURCE_SUFFIXES)
     if not sources:
-        raise NoSourcesError(f"No .md files in {folder}. Point groundset at a folder of Markdown.")
+        raise NoSourcesError(
+            f"No .md or .pdf files in {folder}. Point groundset at a folder of source documents."
+        )
     return sources
 
 

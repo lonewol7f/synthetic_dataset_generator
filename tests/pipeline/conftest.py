@@ -51,3 +51,16 @@ def judge_reply(faithfulness: int = 5, clarity: int = 5, answer_correctness: int
 
 def passing_judge() -> ModelClient:
     return ModelClient(StubBackend([judge_reply()] * 100))
+
+
+PDFS = Path(__file__).parent.parent / "fixtures" / "pdf"
+
+
+@pytest.fixture
+def pump_pdf() -> Path:
+    return PDFS / "pump.pdf"
+
+
+@pytest.fixture
+def blank_page_pdf() -> Path:
+    return PDFS / "blank_page.pdf"

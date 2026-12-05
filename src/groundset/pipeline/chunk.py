@@ -2,8 +2,16 @@ import hashlib
 import re
 from pathlib import Path
 
+from pypdf import PdfReader
+
 from groundset.pipeline.records import Chunk
 
+
+class EmptyPageError(Exception):
+    """A PDF page has no extractable text. groundset does no OCR."""
+
+
+SOURCE_SUFFIXES = {".md", ".pdf"}
 _HEADING = re.compile(r"^#{1,6}\s")
 _FENCE = re.compile(r"^(```|~~~)")
 
@@ -53,10 +61,24 @@ def _cap(section: str, token_cap: int) -> list[str]:
     return pieces
 
 
+def _pdf_text(path: Path) -> str:
+    pages: list[str] = []
+    for number, page in enumerate(PdfReader(path).pages, start=1):
+        text = (page.extract_text() or "").strip()
+        if not text:
+            raise EmptyPageError(
+                f"{path.name} page {number} has no extractable text. "
+                "OCR is needed; groundset reads text-based PDFs only."
+            )
+        pages.append(text)
+    return "\n\n".join(pages)
+
+
 def chunk_document(path: Path, token_cap: int) -> list[Chunk]:
+    text = _pdf_text(path) if path.suffix.lower() == ".pdf" else path.read_text()
     texts = [
         piece
-        for section in _sections(path.read_text())
+        for section in _sections(text)
         if _has_body(section)
         for piece in _cap(section, token_cap)
     ]

@@ -23,6 +23,7 @@ class Config(BaseModel):
     generator: ModelConfig
     judge: ModelConfig
     chunk_token_cap: int = Field(default=400, gt=0)
+    samples_per_chunk: int = Field(default=3, gt=0)
 
 
 def load_config(path: Path) -> Config:

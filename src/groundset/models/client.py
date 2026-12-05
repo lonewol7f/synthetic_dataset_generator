@@ -31,6 +31,10 @@ class ModelClient:
     def __init__(self, backend: Backend) -> None:
         self._backend = backend
 
+    @property
+    def model(self) -> str:
+        return self._backend.model
+
     def generate(self, prompt: str, schema: type[T]) -> T | InvalidOutput:
         json_schema = schema.model_json_schema()
         raw = self._backend.complete(prompt, json_schema)

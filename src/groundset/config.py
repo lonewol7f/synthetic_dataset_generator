@@ -2,7 +2,9 @@ from pathlib import Path
 from typing import Literal
 
 import yaml
-from pydantic import BaseModel, ConfigDict, Field, ValidationError
+from pydantic import BaseModel, ConfigDict, Field, ValidationError, field_validator
+
+GeneratedType = Literal["factual", "reasoning"]
 
 
 class ConfigError(Exception):
@@ -33,10 +35,21 @@ class Config(BaseModel):
     generator: ModelConfig
     judge: ModelConfig
     chunk_token_cap: int = Field(default=400, gt=0)
-    samples_per_chunk: int = Field(default=3, gt=0)
+    type_mix: dict[GeneratedType, float] = {"factual": 1.0}
+    target_samples: int = Field(default=50, gt=0)
+    overgenerate: float = Field(default=1.25, ge=1)
     judge_thresholds: JudgeThresholds = JudgeThresholds()
     dedup_threshold: float = Field(default=0.90, gt=0, le=1)
     embedding_model: str = "sentence-transformers/all-MiniLM-L6-v2"
+
+    @field_validator("type_mix")
+    @classmethod
+    def _proportions_sum_to_one(cls, mix: dict[GeneratedType, float]) -> dict[GeneratedType, float]:
+        if not mix or any(share <= 0 for share in mix.values()):
+            raise ValueError("type_mix needs at least one type, each with a share above 0")
+        if abs(sum(mix.values()) - 1) > 1e-6:
+            raise ValueError(f"type_mix proportions must sum to 1, got {sum(mix.values()):g}")
+        return mix
 
 
 def load_config(path: Path) -> Config:

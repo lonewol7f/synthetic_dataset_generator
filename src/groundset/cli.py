@@ -115,4 +115,6 @@ def run_command(
         typer.echo(f"Warning: {warning}", err=True)
     if result.skipped:
         typer.echo(f"Skipped (output exists): {', '.join(result.skipped)}")
+    mix = ", ".join(f"{name} {share:.0%}" for name, share in result.achieved_mix.items())
+    typer.echo(f"Achieved mix: {mix}")
     typer.echo(f"Run {result.run_dir}: {result.accepted} accepted, rejected {result.rejected}")

@@ -37,6 +37,7 @@ class RejectedSample(BaseModel):
     stage: str
     reason: str
     chunk_id: str
+    sample_type: SampleType | None = None
     raw_text: str | None = None
     sample_id: str | None = None
     duplicate_of: str | None = None

@@ -7,8 +7,8 @@ from groundset.models.client import ModelClient
 from groundset.pipeline.chunk import chunk_document
 from groundset.pipeline.dedup import dedup as dedup_samples
 from groundset.pipeline.export import to_exported
-from groundset.pipeline.generate import generate_factual
-from groundset.pipeline.judge import judge_factual
+from groundset.pipeline.generate import generate_samples
+from groundset.pipeline.judge import judge_samples
 from groundset.pipeline.records import Chunk, JudgedSample, Sample
 from groundset.pipeline.store import read_jsonl, replace_rejected, write_jsonl
 
@@ -64,7 +64,7 @@ def generate(config: Config, client: ModelClient, run_dir: Path, *, force: bool 
         return False
     _require(run_dir, CHUNKS, "ingest")
     chunks = read_jsonl(run_dir / CHUNKS, Chunk)
-    samples, rejected = generate_factual(chunks, client, config)
+    samples, rejected = generate_samples(chunks, client, config)
     replace_rejected(run_dir, "generate", rejected)
     write_jsonl(run_dir / GENERATED, samples)
     return True
@@ -87,7 +87,7 @@ def judge(config: Config, client: ModelClient, run_dir: Path, *, force: bool = F
     _require(run_dir, DEDUPED, "dedup")
     chunks = read_jsonl(run_dir / CHUNKS, Chunk)
     samples = read_jsonl(run_dir / DEDUPED, Sample)
-    judged, rejected = judge_factual(samples, chunks, client, config.judge_thresholds)
+    judged, rejected = judge_samples(samples, chunks, client, config.judge_thresholds)
     replace_rejected(run_dir, "judge", rejected)
     write_jsonl(run_dir / JUDGED, judged)
     return True

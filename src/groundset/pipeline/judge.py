@@ -6,7 +6,10 @@ from groundset.config import JudgeThresholds
 from groundset.models.client import InvalidOutput, ModelClient
 from groundset.pipeline.records import Chunk, CriterionScore, JudgedSample, RejectedSample, Sample
 
-FACTUAL_RUBRIC_VERSION = "judge_factual.v1"
+RUBRIC_VERSIONS: dict[str, str] = {
+    "factual": "judge_factual.v1",
+    "reasoning": "judge_reasoning.v1",
+}
 
 
 class _Verdict(BaseModel):
@@ -16,7 +19,9 @@ class _Verdict(BaseModel):
 
 
 def _prompt(sample: Sample, chunk: Chunk) -> str:
-    template = resources.files("groundset.prompts").joinpath(f"{FACTUAL_RUBRIC_VERSION}.md")
+    template = resources.files("groundset.prompts").joinpath(
+        f"{RUBRIC_VERSIONS[sample.sample_type]}.md"
+    )
     return (
         template.read_text()
         .replace("{chunk}", chunk.text)
@@ -25,7 +30,7 @@ def _prompt(sample: Sample, chunk: Chunk) -> str:
     )
 
 
-def judge_factual(
+def judge_samples(
     samples: list[Sample], chunks: list[Chunk], client: ModelClient, thresholds: JudgeThresholds
 ) -> tuple[list[JudgedSample], list[RejectedSample]]:
     by_id = {chunk.id: chunk for chunk in chunks}
@@ -67,7 +72,7 @@ def judge_factual(
                 **sample.model_dump(),
                 scores=scores,
                 judge_model=client.model,
-                rubric_version=FACTUAL_RUBRIC_VERSION,
+                rubric_version=RUBRIC_VERSIONS[sample.sample_type],
             )
         )
     return judged, rejected

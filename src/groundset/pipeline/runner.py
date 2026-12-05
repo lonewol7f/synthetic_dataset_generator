@@ -8,7 +8,7 @@ from groundset.config import Config
 from groundset.models.client import ModelClient
 from groundset.pipeline import stages
 from groundset.pipeline.chunk import SOURCE_SUFFIXES
-from groundset.pipeline.records import ExportedSample, RejectedSample
+from groundset.pipeline.records import ExportedSample, JudgedSample, RejectedSample
 from groundset.pipeline.store import REJECTED, read_jsonl
 
 
@@ -16,6 +16,7 @@ class RunResult(BaseModel):
     run_dir: Path
     accepted: int
     rejected: dict[str, dict[str, int]]
+    achieved_mix: dict[str, float]
     warnings: list[str]
     skipped: list[str]
 
@@ -46,6 +47,24 @@ def _warnings(config: Config) -> list[str]:
     return []
 
 
+MIX_TOLERANCE = 0.10
+
+
+def _achieved_mix(config: Config, run_dir: Path) -> dict[str, float]:
+    judged = read_jsonl(run_dir / stages.JUDGED, JudgedSample)
+    counts = Counter(sample.sample_type for sample in judged)
+    return {name: counts[name] / len(judged) if judged else 0.0 for name in config.type_mix}
+
+
+def _mix_warnings(config: Config, achieved: dict[str, float]) -> list[str]:
+    return [
+        f"{sample_type} is {achieved[sample_type]:.0%} of the benchmark, "
+        f"{target:.0%} was the target. Raise target_samples or check the judge thresholds."
+        for sample_type, target in config.type_mix.items()
+        if target - achieved[sample_type] > MIX_TOLERANCE + 1e-9
+    ]
+
+
 def _rejected_counts(run_dir: Path) -> dict[str, dict[str, int]]:
     counts: dict[str, Counter[str]] = {}
     for item in read_jsonl(run_dir / REJECTED, RejectedSample):
@@ -71,10 +90,12 @@ def run(
         "export": stages.export(run_dir, force=force),
     }
     accepted = len(read_jsonl(run_dir / stages.EXPORT, ExportedSample))
+    achieved = _achieved_mix(config, run_dir)
     return RunResult(
         run_dir=run_dir,
         accepted=accepted,
         rejected=_rejected_counts(run_dir),
-        warnings=_warnings(config),
+        achieved_mix=achieved,
+        warnings=[*_warnings(config), *_mix_warnings(config, achieved)],
         skipped=[name for name, did_run in ran.items() if not did_run],
     )

@@ -3,7 +3,14 @@ from collections.abc import Sequence
 from pathlib import Path
 
 from groundset.config import ExportFormat
-from groundset.pipeline.records import Chunk, ExportedSample, ExportMeta, JudgedSample
+from groundset.pipeline.records import (
+    Chunk,
+    ExportedSample,
+    ExportMeta,
+    JudgedSample,
+    ReviewMeta,
+)
+from groundset.pipeline.review import ReviewDecision
 from groundset.pipeline.store import write_jsonl
 
 # Where each format lands inside the run's export folder. JSONL is always written: the
@@ -20,27 +27,48 @@ class MissingExtraError(Exception):
     """An export format needs an optional dependency that is not installed."""
 
 
-def to_exported(samples: Sequence[JudgedSample], chunks: Sequence[Chunk]) -> list[ExportedSample]:
+def _reviewed(
+    sample: JudgedSample, chunk: Chunk, decision: ReviewDecision | None
+) -> ExportedSample | None:
+    """Apply a review decision: None when rejected, edited text and a record in meta otherwise."""
+    question, answer, review = sample.question, sample.answer, None
+    if decision is not None:
+        if decision.verdict == "reject":
+            return None
+        review = ReviewMeta(verdict=decision.verdict)
+        if decision.verdict == "edit":
+            review.original_question = question if decision.question else None
+            review.original_answer = answer if decision.answer else None
+            question, answer = decision.question or question, decision.answer or answer
+    return ExportedSample(
+        id=sample.id,
+        question=question,
+        answer=answer,
+        sample_type=sample.sample_type,
+        chunk_text=chunk.text,
+        chunk_id=sample.chunk_id,
+        source_document=chunk.source_document,
+        meta=ExportMeta(
+            generator_model=sample.generator_model,
+            judge_model=sample.judge_model,
+            prompt_version=sample.prompt_version,
+            rubric_version=sample.rubric_version,
+            scores=sample.scores,
+            review=review,
+        ),
+    )
+
+
+def to_exported(
+    samples: Sequence[JudgedSample],
+    chunks: Sequence[Chunk],
+    decisions: dict[str, ReviewDecision],
+) -> list[ExportedSample]:
     by_id = {chunk.id: chunk for chunk in chunks}
-    return [
-        ExportedSample(
-            id=sample.id,
-            question=sample.question,
-            answer=sample.answer,
-            sample_type=sample.sample_type,
-            chunk_text=by_id[sample.chunk_id].text,
-            chunk_id=sample.chunk_id,
-            source_document=by_id[sample.chunk_id].source_document,
-            meta=ExportMeta(
-                generator_model=sample.generator_model,
-                judge_model=sample.judge_model,
-                prompt_version=sample.prompt_version,
-                rubric_version=sample.rubric_version,
-                scores=sample.scores,
-            ),
-        )
-        for sample in samples
-    ]
+    exported = (
+        _reviewed(sample, by_id[sample.chunk_id], decisions.get(sample.id)) for sample in samples
+    )
+    return [sample for sample in exported if sample is not None]
 
 
 def _flat_rows(samples: Sequence[ExportedSample]) -> list[dict[str, str]]:

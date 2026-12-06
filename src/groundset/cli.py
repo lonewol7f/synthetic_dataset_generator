@@ -15,7 +15,8 @@ from groundset.pipeline.estimate import estimate
 from groundset.pipeline.export import MissingExtraError
 from groundset.pipeline.runner import NoSourcesError, find_sources, new_run_dir, run
 from groundset.pipeline.seeds import SeedError
-from groundset.pipeline.stages import MissingInputError
+from groundset.pipeline.stages import JUDGED, MissingInputError, require
+from groundset.review.launch import PORT, launch
 
 app = typer.Typer(
     name="groundset",
@@ -126,6 +127,15 @@ def judge_command(run_dir: RunDirArg, force: ForceOpt = False, yes: YesOpt = Fal
         _gate(loaded, run_dir, {"judge"}, yes=yes)
         client = build_client(loaded.judge).with_budget(CallBudget(loaded.max_calls))
         _report("judge", stages.judge(loaded, client, run_dir, force=force))
+
+
+@app.command("review")
+def review_command(run_dir: RunDirArg) -> None:
+    """Review judged samples in a local browser app: accept, reject or edit each one."""
+    with _friendly_errors():
+        require(run_dir, JUDGED, "judge")
+        typer.echo(f"Review app: http://localhost:{PORT} (Ctrl+C to stop)")
+        launch(run_dir)
 
 
 @app.command("export")

@@ -1,6 +1,6 @@
 # Process
 
-`uv sync --all-extras` installs the dependencies. Run `uv run pre-commit install` once after cloning to set up the git pre-commit hook. `uv run groundset --help` lists the CLI commands, and `uv run streamlit run src/groundset/ui.py --server.address localhost` starts the review UI at `http://localhost:8501`, which stays local to this computer.
+`uv sync --all-extras` installs the dependencies. Run `uv run pre-commit install` once after cloning to set up the git pre-commit hook. `uv run groundset --help` lists the CLI commands, and `uv run groundset review RUN_DIR` starts the review UI at `http://localhost:8501`, which stays local to this computer.
 
 Generating and judging with local models needs Ollama running, with the models pulled (`ollama pull <model>`).
 

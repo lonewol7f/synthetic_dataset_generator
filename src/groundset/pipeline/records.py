@@ -3,6 +3,7 @@ from typing import Literal
 from pydantic import BaseModel, Field
 
 SampleType = Literal["factual", "reasoning", "false_premise", "unanswerable"]
+Verdict = Literal["accept", "reject", "edit"]
 
 
 class Chunk(BaseModel):
@@ -45,6 +46,14 @@ class RejectedSample(BaseModel):
     scores: dict[str, CriterionScore] | None = None
 
 
+class ReviewMeta(BaseModel):
+    """The review decision as recorded in an exported sample's meta."""
+
+    verdict: Verdict
+    original_question: str | None = None
+    original_answer: str | None = None
+
+
 class ExportMeta(BaseModel):
     """Provenance and judge verdict that travel with every exported sample."""
 
@@ -53,6 +62,7 @@ class ExportMeta(BaseModel):
     prompt_version: str
     rubric_version: str
     scores: dict[str, CriterionScore]
+    review: ReviewMeta | None = None
 
 
 class ExportedSample(BaseModel):

@@ -60,3 +60,6 @@ ignore_missing_imports = true
 [tool.pytest.ini_options]
 testpaths = ["tests"]
 addopts = "--cov=groundset --cov-fail-under=80 --cov-report=term-missing"
+
+[tool.coverage.run]
+omit = ["src/groundset/review/app.py"]

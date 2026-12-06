@@ -11,6 +11,7 @@ from groundset.pipeline.export import OUTPUTS, to_exported, write_export
 from groundset.pipeline.generate import generate_samples
 from groundset.pipeline.judge import judge_samples
 from groundset.pipeline.records import Chunk, JudgedSample, Sample
+from groundset.pipeline.review import REVIEWS, load_decisions
 from groundset.pipeline.seeds import load_seeds
 from groundset.pipeline.store import Progress, read_jsonl, replace_rejected, write_jsonl
 
@@ -108,10 +109,12 @@ def export(
     run_dir: Path, formats: Sequence[ExportFormat] = ("jsonl",), *, force: bool = False
 ) -> bool:
     outputs = [EXPORT_DIR / OUTPUTS[name] for name in dict.fromkeys(["jsonl", *formats])]
-    if all(_is_current(run_dir, output, JUDGED) for output in outputs) and not force:
+    inputs = [JUDGED, *([REVIEWS] if (run_dir / REVIEWS).exists() else [])]
+    if all(_is_current(run_dir, output, *inputs) for output in outputs) and not force:
         return False
     require(run_dir, JUDGED, "judge")
     chunks = read_jsonl(run_dir / CHUNKS, Chunk)
     judged = read_jsonl(run_dir / JUDGED, JudgedSample)
-    write_export(to_exported(judged, chunks), run_dir / EXPORT_DIR, formats)
+    decisions = load_decisions(run_dir)
+    write_export(to_exported(judged, chunks, decisions), run_dir / EXPORT_DIR, formats)
     return True

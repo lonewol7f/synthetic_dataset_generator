@@ -97,9 +97,7 @@ def judge(config: Config, client: ModelClient, run_dir: Path, *, force: bool = F
     chunks = read_jsonl(run_dir / CHUNKS, Chunk)
     samples = read_jsonl(run_dir / DEDUPED, Sample)
     progress = Progress(run_dir, "judge", run_dir / DEDUPED, force=force)
-    judged, rejected = judge_samples(
-        samples, chunks, client, config.judge_thresholds, progress.done, progress.add
-    )
+    judged, rejected = judge_samples(samples, chunks, client, config, progress.done, progress.add)
     replace_rejected(run_dir, "judge", rejected)
     write_jsonl(run_dir / JUDGED, judged)
     progress.finish()

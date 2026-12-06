@@ -9,7 +9,12 @@ from groundset.models.client import InvalidOutput, ModelClient
 from groundset.pipeline.records import Chunk, ProgressUnit, RejectedSample, Sample
 from groundset.pipeline.seeds import Seed
 
-PROMPT_VERSIONS: dict[GeneratedType, str] = {"factual": "factual.v1", "reasoning": "reasoning.v1"}
+PROMPT_VERSIONS: dict[GeneratedType, str] = {
+    "factual": "factual.v1",
+    "reasoning": "reasoning.v1",
+    "false_premise": "false_premise.v1",
+    "unanswerable": "unanswerable.v1",
+}
 
 
 class _GeneratedSample(BaseModel):

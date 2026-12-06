@@ -37,15 +37,8 @@ def reply(question: str, answer: str) -> str:
 
 
 def judge_reply(faithfulness: int = 5, clarity: int = 5, answer_correctness: int = 5) -> str:
-    def criterion(score: int) -> dict[str, object]:
-        return {"score": score, "rationale": f"scored {score}"}
-
-    return json.dumps(
-        {
-            "faithfulness": criterion(faithfulness),
-            "clarity": criterion(clarity),
-            "answer_correctness": criterion(answer_correctness),
-        }
+    return verdict_reply(
+        faithfulness=faithfulness, clarity=clarity, answer_correctness=answer_correctness
     )
 
 
@@ -64,3 +57,10 @@ def pump_pdf() -> Path:
 @pytest.fixture
 def blank_page_pdf() -> Path:
     return PDFS / "blank_page.pdf"
+
+
+def verdict_reply(**scores: int) -> str:
+    """A judge reply with the named criteria, each scored with a one-line rationale."""
+    return json.dumps(
+        {name: {"score": score, "rationale": f"scored {score}"} for name, score in scores.items()}
+    )

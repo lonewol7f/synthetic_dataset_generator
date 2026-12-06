@@ -4,7 +4,7 @@ from typing import Literal
 import yaml
 from pydantic import BaseModel, ConfigDict, Field, ValidationError, field_validator, model_validator
 
-GeneratedType = Literal["factual", "reasoning"]
+GeneratedType = Literal["factual", "reasoning", "false_premise", "unanswerable"]
 ExportFormat = Literal["jsonl", "csv", "parquet", "hf"]
 
 
@@ -30,14 +30,15 @@ class ModelConfig(BaseModel):
         return self
 
 
-class JudgeThresholds(BaseModel):
-    """Minimum score per criterion; a sample below any one of them is rejected."""
-
-    model_config = ConfigDict(extra="forbid")
-
-    faithfulness: int = Field(default=4, ge=1, le=5)
-    clarity: int = Field(default=4, ge=1, le=5)
-    answer_correctness: int = Field(default=4, ge=1, le=5)
+# Each sample type has its own rubric, so each is scored on its own criteria (PROCESS.md).
+CRITERIA_BY_TYPE: dict[str, tuple[str, ...]] = {
+    "factual": ("faithfulness", "clarity", "answer_correctness"),
+    "reasoning": ("faithfulness", "clarity", "answer_correctness"),
+    "false_premise": ("premise_contradicted", "premise_corrected"),
+    "unanswerable": ("answer_absent", "on_topic", "declines_to_answer"),
+}
+ALL_CRITERIA = {name for names in CRITERIA_BY_TYPE.values() for name in names}
+DEFAULT_MIN_SCORE = 4
 
 
 class Config(BaseModel):
@@ -49,12 +50,27 @@ class Config(BaseModel):
     type_mix: dict[GeneratedType, float] = {"factual": 1.0}
     target_samples: int = Field(default=50, gt=0)
     overgenerate: float = Field(default=1.25, ge=1)
-    judge_thresholds: JudgeThresholds = JudgeThresholds()
+    judge_thresholds: dict[str, int] = {}
     dedup_threshold: float = Field(default=0.90, gt=0, le=1)
     seed_file: Path | None = None
     export_formats: list[ExportFormat] = ["jsonl"]
     max_calls: int | None = Field(default=None, gt=0)
     embedding_model: str = "sentence-transformers/all-MiniLM-L6-v2"
+
+    @field_validator("judge_thresholds")
+    @classmethod
+    def _known_criteria(cls, thresholds: dict[str, int]) -> dict[str, int]:
+        unknown = sorted(set(thresholds) - ALL_CRITERIA)
+        if unknown:
+            known = ", ".join(sorted(ALL_CRITERIA))
+            raise ValueError(f"unknown judge criterion {unknown[0]}. Choose from: {known}")
+        if any(not 1 <= score <= 5 for score in thresholds.values()):
+            raise ValueError("judge_thresholds scores must be from 1 to 5")
+        return thresholds
+
+    def min_score(self, criterion: str) -> int:
+        """The lowest score a sample may get on this criterion (default 4)."""
+        return self.judge_thresholds.get(criterion, DEFAULT_MIN_SCORE)
 
     @field_validator("type_mix")
     @classmethod

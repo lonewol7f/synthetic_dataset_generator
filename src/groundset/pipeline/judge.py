@@ -1,9 +1,9 @@
 from collections.abc import Callable
 from importlib import resources
 
-from pydantic import BaseModel
+from pydantic import BaseModel, create_model
 
-from groundset.config import JudgeThresholds
+from groundset.config import CRITERIA_BY_TYPE, Config
 from groundset.models.client import InvalidOutput, ModelClient
 from groundset.pipeline.records import (
     Chunk,
@@ -17,13 +17,17 @@ from groundset.pipeline.records import (
 RUBRIC_VERSIONS: dict[str, str] = {
     "factual": "judge_factual.v1",
     "reasoning": "judge_reasoning.v1",
+    "false_premise": "judge_false_premise.v1",
+    "unanswerable": "judge_unanswerable.v1",
 }
 
 
-class _Verdict(BaseModel):
-    faithfulness: CriterionScore
-    clarity: CriterionScore
-    answer_correctness: CriterionScore
+def _verdict_model(sample_type: str) -> type[BaseModel]:
+    """The reply shape for a type: one scored criterion per name in its rubric."""
+    fields: dict[str, tuple[type[CriterionScore], object]] = {
+        name: (CriterionScore, ...) for name in CRITERIA_BY_TYPE[sample_type]
+    }
+    return create_model(f"Verdict_{sample_type}", **fields)  # type: ignore[call-overload,no-any-return]
 
 
 def _prompt(sample: Sample, chunk: Chunk) -> str:
@@ -38,10 +42,8 @@ def _prompt(sample: Sample, chunk: Chunk) -> str:
     )
 
 
-def _judge_unit(
-    sample: Sample, chunk: Chunk, client: ModelClient, thresholds: JudgeThresholds
-) -> ProgressUnit:
-    result = client.generate(_prompt(sample, chunk), _Verdict)
+def _judge_unit(sample: Sample, chunk: Chunk, client: ModelClient, config: Config) -> ProgressUnit:
+    result = client.generate(_prompt(sample, chunk), _verdict_model(sample.sample_type))
     if isinstance(result, InvalidOutput):
         invalid = RejectedSample(
             stage="judge",
@@ -52,9 +54,7 @@ def _judge_unit(
         )
         return ProgressUnit(key=sample.id, rejected=[invalid])
     scores = result.model_dump()
-    failed = [
-        name for name, minimum in thresholds.model_dump().items() if scores[name]["score"] < minimum
-    ]
+    failed = [name for name in scores if scores[name]["score"] < config.min_score(name)]
     if failed:
         below = RejectedSample(
             stage="judge",
@@ -78,7 +78,7 @@ def judge_samples(
     samples: list[Sample],
     chunks: list[Chunk],
     client: ModelClient,
-    thresholds: JudgeThresholds,
+    config: Config,
     done: dict[str, ProgressUnit],
     on_unit: Callable[[ProgressUnit], None],
 ) -> tuple[list[JudgedSample], list[RejectedSample]]:
@@ -90,7 +90,7 @@ def judge_samples(
         if sample.id in done:
             unit = done[sample.id]
         else:
-            unit = _judge_unit(sample, by_id[sample.chunk_id], client, thresholds)
+            unit = _judge_unit(sample, by_id[sample.chunk_id], client, config)
             on_unit(unit)
         judged.extend(unit.judged)
         rejected.extend(unit.rejected)

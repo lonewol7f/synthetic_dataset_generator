@@ -45,6 +45,16 @@ class RejectedSample(BaseModel):
     scores: dict[str, CriterionScore] | None = None
 
 
+class ExportMeta(BaseModel):
+    """Provenance and judge verdict that travel with every exported sample."""
+
+    generator_model: str
+    judge_model: str
+    prompt_version: str
+    rubric_version: str
+    scores: dict[str, CriterionScore]
+
+
 class ExportedSample(BaseModel):
     id: str
     question: str
@@ -53,7 +63,7 @@ class ExportedSample(BaseModel):
     chunk_text: str
     chunk_id: str
     source_document: str
-    meta: dict[str, str]
+    meta: ExportMeta
 
 
 class ProgressUnit(BaseModel):

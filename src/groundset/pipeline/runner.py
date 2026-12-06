@@ -98,7 +98,7 @@ def run(
         "generate": stages.generate(config, client, run_dir, force=force),
         "dedup": stages.dedup(config, run_dir, force=force),
         "judge": stages.judge(config, judge_client, run_dir, force=force),
-        "export": stages.export(run_dir, force=force),
+        "export": stages.export(run_dir, config.export_formats, force=force),
     }
     accepted = len(read_jsonl(run_dir / stages.EXPORT, ExportedSample))
     achieved = _achieved_mix(config, run_dir)

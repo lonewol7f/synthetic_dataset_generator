@@ -1,17 +1,18 @@
 from collections.abc import Iterator
 from contextlib import contextmanager
 from pathlib import Path
-from typing import Annotated, Literal
+from typing import Annotated, Literal, cast, get_args
 
 import typer
 
-from groundset.config import Config, ConfigError, load_config
+from groundset.config import Config, ConfigError, ExportFormat, load_config
 from groundset.models.budget import CallBudget, MaxCallsReached
 from groundset.models.client import BackendError
 from groundset.models.factory import build_client
 from groundset.pipeline import stages
 from groundset.pipeline.chunk import EmptyPageError
 from groundset.pipeline.estimate import estimate
+from groundset.pipeline.export import MissingExtraError
 from groundset.pipeline.runner import NoSourcesError, find_sources, new_run_dir, run
 from groundset.pipeline.seeds import SeedError
 from groundset.pipeline.stages import MissingInputError
@@ -40,6 +41,7 @@ def _friendly_errors() -> Iterator[None]:
         EmptyPageError,
         SeedError,
         MaxCallsReached,
+        MissingExtraError,
     ) as err:
         typer.echo(str(err), err=True)
         raise typer.Exit(1) from err
@@ -66,6 +68,14 @@ def _gate(
     if not confirmed:
         typer.echo("No model calls were made.")
         raise typer.Exit(1)
+
+
+def _export_formats(names: list[str] | None) -> list[ExportFormat] | None:
+    allowed = get_args(ExportFormat)
+    bad = [name for name in names or [] if name not in allowed]
+    if bad:
+        raise typer.BadParameter(f"Unknown format {bad[0]}. Choose from: {', '.join(allowed)}.")
+    return cast(list[ExportFormat], names) if names else None
 
 
 def _report(stage: str, ran: bool) -> None:
@@ -119,10 +129,24 @@ def judge_command(run_dir: RunDirArg, force: ForceOpt = False, yes: YesOpt = Fal
 
 
 @app.command("export")
-def export_command(run_dir: RunDirArg, force: ForceOpt = False) -> None:
-    """Export accepted samples as JSONL."""
+def export_command(
+    run_dir: RunDirArg,
+    formats: Annotated[
+        list[str] | None,
+        typer.Option(
+            "--format",
+            help=(
+                "jsonl, csv, parquet or hf; repeat for several. "
+                "In csv, parquet and hf, meta is one JSON string column."
+            ),
+        ),
+    ] = None,
+    force: ForceOpt = False,
+) -> None:
+    """Export accepted samples (JSONL is always written)."""
     with _friendly_errors():
-        _report("export", stages.export(run_dir, force=force))
+        chosen = _export_formats(formats) or stages.load_run_config(run_dir).export_formats
+        _report("export", stages.export(run_dir, chosen, force=force))
 
 
 @app.command("run")

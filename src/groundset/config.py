@@ -5,6 +5,7 @@ import yaml
 from pydantic import BaseModel, ConfigDict, Field, ValidationError, field_validator, model_validator
 
 GeneratedType = Literal["factual", "reasoning"]
+ExportFormat = Literal["jsonl", "csv", "parquet", "hf"]
 
 
 class ConfigError(Exception):
@@ -51,6 +52,7 @@ class Config(BaseModel):
     judge_thresholds: JudgeThresholds = JudgeThresholds()
     dedup_threshold: float = Field(default=0.90, gt=0, le=1)
     seed_file: Path | None = None
+    export_formats: list[ExportFormat] = ["jsonl"]
     max_calls: int | None = Field(default=None, gt=0)
     embedding_model: str = "sentence-transformers/all-MiniLM-L6-v2"
 

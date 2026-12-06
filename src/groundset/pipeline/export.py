@@ -1,9 +1,26 @@
+import csv
 from collections.abc import Sequence
+from pathlib import Path
 
-from groundset.pipeline.records import Chunk, ExportedSample, Sample
+from groundset.config import ExportFormat
+from groundset.pipeline.records import Chunk, ExportedSample, ExportMeta, JudgedSample
+from groundset.pipeline.store import write_jsonl
+
+# Where each format lands inside the run's export folder. JSONL is always written: the
+# other formats derive from it, and `run` counts accepted samples from it.
+OUTPUTS: dict[ExportFormat, str] = {
+    "jsonl": "benchmark.jsonl",
+    "csv": "benchmark.csv",
+    "parquet": "benchmark.parquet",
+    "hf": "benchmark_hf",
+}
 
 
-def to_exported(samples: Sequence[Sample], chunks: Sequence[Chunk]) -> list[ExportedSample]:
+class MissingExtraError(Exception):
+    """An export format needs an optional dependency that is not installed."""
+
+
+def to_exported(samples: Sequence[JudgedSample], chunks: Sequence[Chunk]) -> list[ExportedSample]:
     by_id = {chunk.id: chunk for chunk in chunks}
     return [
         ExportedSample(
@@ -14,10 +31,72 @@ def to_exported(samples: Sequence[Sample], chunks: Sequence[Chunk]) -> list[Expo
             chunk_text=by_id[sample.chunk_id].text,
             chunk_id=sample.chunk_id,
             source_document=by_id[sample.chunk_id].source_document,
-            meta={
-                "generator_model": sample.generator_model,
-                "prompt_version": sample.prompt_version,
-            },
+            meta=ExportMeta(
+                generator_model=sample.generator_model,
+                judge_model=sample.judge_model,
+                prompt_version=sample.prompt_version,
+                rubric_version=sample.rubric_version,
+                scores=sample.scores,
+            ),
         )
         for sample in samples
     ]
+
+
+def _flat_rows(samples: Sequence[ExportedSample]) -> list[dict[str, str]]:
+    """Flat rows for the tabular formats: `meta` becomes one JSON string column."""
+    rows = []
+    for sample in samples:
+        row = sample.model_dump(exclude={"meta"})
+        row["meta"] = sample.meta.model_dump_json()
+        rows.append(row)
+    return rows
+
+
+def _columns(rows: list[dict[str, str]]) -> dict[str, list[str]]:
+    return {name: [row[name] for row in rows] for name in ExportedSample.model_fields}
+
+
+def write_export(
+    samples: Sequence[ExportedSample], out_dir: Path, formats: Sequence[ExportFormat]
+) -> None:
+    out_dir.mkdir(parents=True, exist_ok=True)
+    write_jsonl(out_dir / OUTPUTS["jsonl"], samples)
+    rows = _flat_rows(samples)
+    if "csv" in formats:
+        _write_csv(out_dir / OUTPUTS["csv"], rows)
+    if "parquet" in formats:
+        _write_parquet(out_dir / OUTPUTS["parquet"], rows)
+    if "hf" in formats:
+        _write_hf(out_dir / OUTPUTS["hf"], rows)
+
+
+def _write_csv(path: Path, rows: list[dict[str, str]]) -> None:
+    fields = [*ExportedSample.model_fields.keys()]
+    with path.open("w", newline="") as handle:
+        writer = csv.DictWriter(handle, fieldnames=fields)
+        writer.writeheader()
+        writer.writerows(rows)
+
+
+def _write_parquet(path: Path, rows: list[dict[str, str]]) -> None:
+    try:
+        import pyarrow as pa
+        import pyarrow.parquet as pq
+    except ImportError as err:
+        raise MissingExtraError(
+            "Parquet export needs pyarrow. Install it with: pip install 'groundset[parquet]'"
+        ) from err
+    schema = pa.schema([(name, pa.string()) for name in ExportedSample.model_fields])
+    pq.write_table(pa.table(_columns(rows), schema=schema), path)
+
+
+def _write_hf(path: Path, rows: list[dict[str, str]]) -> None:
+    try:
+        from datasets import Dataset, Features, Value
+    except ImportError as err:
+        raise MissingExtraError(
+            "Hugging Face export needs datasets. Install it with: pip install 'groundset[hf]'"
+        ) from err
+    features = Features({name: Value("string") for name in ExportedSample.model_fields})
+    Dataset.from_dict(_columns(rows), features=features).save_to_disk(str(path))

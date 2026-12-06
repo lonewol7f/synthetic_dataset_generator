@@ -1,12 +1,13 @@
+from collections.abc import Sequence
 from pathlib import Path
 
 import yaml
 
-from groundset.config import Config, load_config
+from groundset.config import Config, ExportFormat, load_config
 from groundset.models.client import ModelClient
 from groundset.pipeline.chunk import chunk_document
 from groundset.pipeline.dedup import dedup as dedup_samples
-from groundset.pipeline.export import to_exported
+from groundset.pipeline.export import OUTPUTS, to_exported, write_export
 from groundset.pipeline.generate import generate_samples
 from groundset.pipeline.judge import judge_samples
 from groundset.pipeline.records import Chunk, JudgedSample, Sample
@@ -18,7 +19,8 @@ CHUNKS = "chunks.jsonl"
 GENERATED = "generated.jsonl"
 DEDUPED = "deduped.jsonl"
 JUDGED = "judged.jsonl"
-EXPORT = Path("export") / "benchmark.jsonl"
+EXPORT_DIR = Path("export")
+EXPORT = EXPORT_DIR / "benchmark.jsonl"
 
 
 class MissingInputError(Exception):
@@ -104,11 +106,14 @@ def judge(config: Config, client: ModelClient, run_dir: Path, *, force: bool = F
     return True
 
 
-def export(run_dir: Path, *, force: bool = False) -> bool:
-    if _is_current(run_dir, EXPORT, JUDGED) and not force:
+def export(
+    run_dir: Path, formats: Sequence[ExportFormat] = ("jsonl",), *, force: bool = False
+) -> bool:
+    outputs = [EXPORT_DIR / OUTPUTS[name] for name in dict.fromkeys(["jsonl", *formats])]
+    if all(_is_current(run_dir, output, JUDGED) for output in outputs) and not force:
         return False
     require(run_dir, JUDGED, "judge")
     chunks = read_jsonl(run_dir / CHUNKS, Chunk)
     judged = read_jsonl(run_dir / JUDGED, JudgedSample)
-    write_jsonl(run_dir / EXPORT, to_exported(judged, chunks))
+    write_export(to_exported(judged, chunks), run_dir / EXPORT_DIR, formats)
     return True

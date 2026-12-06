@@ -38,3 +38,10 @@ def test_ingest_takes_a_run_directory_and_skips_unless_forced(tmp_path: Path) ->
     assert first.exit_code == 0 and (run_dir / "chunks.jsonl").exists()
     assert "skipped" in second.output.lower()
     assert "skipped" not in forced.output.lower()
+
+
+def test_export_rejects_an_unknown_format(tmp_path: Path) -> None:
+    result = CliRunner().invoke(app, ["export", str(tmp_path), "--format", "xml"])
+
+    assert result.exit_code != 0
+    assert "jsonl, csv, parquet, hf" in result.output

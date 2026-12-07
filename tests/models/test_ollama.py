@@ -6,7 +6,9 @@ from http.server import BaseHTTPRequestHandler, HTTPServer
 import pytest
 from pydantic import BaseModel
 
+from groundset.config import ModelConfig
 from groundset.models.client import BackendError, ModelClient
+from groundset.models.factory import build_client
 from groundset.models.ollama import OllamaBackend
 
 
@@ -69,3 +71,25 @@ def test_ollama_backend_unreachable_raises_a_clear_error() -> None:
 
     with pytest.raises(BackendError, match="ollama serve"):
         client.generate("hi", Qa)
+
+
+def test_think_false_in_config_turns_off_thinking(fake_ollama: FakeOllama) -> None:
+    host = f"http://127.0.0.1:{fake_ollama.server_port}"
+    config = ModelConfig(provider="ollama", model="qwen3:4b", host=host, think=False)
+
+    build_client(config).generate("Write a question.", Qa)
+
+    body = fake_ollama.requests[0]["body"]
+    assert isinstance(body, dict)
+    assert body["think"] is False
+
+
+def test_without_think_in_config_the_model_default_is_kept(fake_ollama: FakeOllama) -> None:
+    host = f"http://127.0.0.1:{fake_ollama.server_port}"
+    config = ModelConfig(provider="ollama", model="qwen3:4b", host=host)
+
+    build_client(config).generate("Write a question.", Qa)
+
+    body = fake_ollama.requests[0]["body"]
+    assert isinstance(body, dict)
+    assert "think" not in body

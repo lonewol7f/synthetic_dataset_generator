@@ -9,4 +9,4 @@ def build_client(model: ModelConfig) -> ModelClient:
         return ModelClient(
             OpenAICompatBackend(model.model, model.host, api_key_env=model.api_key_env)
         )
-    return ModelClient(OllamaBackend(model=model.model, host=model.host))
+    return ModelClient(OllamaBackend(model=model.model, host=model.host, think=model.think))

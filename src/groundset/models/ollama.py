@@ -6,18 +6,23 @@ from groundset.models.client import BackendError
 
 
 class OllamaBackend:
-    def __init__(self, model: str, host: str, timeout: float = 300.0) -> None:
+    def __init__(
+        self, model: str, host: str, timeout: float = 300.0, think: bool | None = None
+    ) -> None:
         self.model = model
+        self._think = think
         self._url = f"{host.rstrip('/')}/api/chat"
         self._timeout = timeout
 
     def complete(self, prompt: str, json_schema: dict[str, object]) -> str:
-        payload = {
+        payload: dict[str, object] = {
             "model": self.model,
             "messages": [{"role": "user", "content": prompt}],
             "format": json_schema,
             "stream": False,
         }
+        if self._think is not None:
+            payload["think"] = self._think
         request = urllib.request.Request(
             self._url,
             data=json.dumps(payload).encode(),

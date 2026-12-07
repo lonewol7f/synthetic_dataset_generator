@@ -66,3 +66,16 @@ def test_max_calls_must_be_positive(tmp_path: Path) -> None:
 
     with pytest.raises(ConfigError, match="max_calls"):
         load_config(path)
+
+
+def test_think_is_only_for_ollama_models(tmp_path: Path) -> None:
+    path = tmp_path / "config.yaml"
+    path.write_text(
+        VALID.replace(
+            "judge:\n  provider: ollama\n  model: qwen2.5:14b",
+            "judge:\n  provider: openai\n  model: gpt-small\n  think: false",
+        )
+    )
+
+    with pytest.raises(ConfigError, match="think"):
+        load_config(path)

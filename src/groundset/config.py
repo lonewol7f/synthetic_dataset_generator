@@ -19,9 +19,13 @@ class ModelConfig(BaseModel):
     model: str = Field(min_length=1)
     host: str = ""
     api_key_env: str = ""
+    # Ollama only: false turns off a thinking model's reasoning; unset keeps the model default.
+    think: bool | None = None
 
     @model_validator(mode="after")
     def _provider_defaults(self) -> "ModelConfig":
+        if self.think is not None and self.provider != "ollama":
+            raise ValueError("think is only supported for provider: ollama")
         if self.provider == "ollama":
             self.host = self.host or "http://localhost:11434"
         else:

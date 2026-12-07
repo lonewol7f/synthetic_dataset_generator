@@ -8,3 +8,5 @@ dist/
 runs/
 data/
 .env
+NOTES.local.md
+scratch/

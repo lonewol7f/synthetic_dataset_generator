@@ -49,6 +49,7 @@ def _judge_unit(sample: Sample, chunk: Chunk, client: ModelClient, config: Confi
             stage="judge",
             reason=InvalidOutput.reason,
             chunk_id=sample.chunk_id,
+            sample_type=sample.sample_type,
             sample_id=sample.id,
             raw_text=result.raw_text,
         )
@@ -60,6 +61,7 @@ def _judge_unit(sample: Sample, chunk: Chunk, client: ModelClient, config: Confi
             stage="judge",
             reason="below_threshold",
             chunk_id=sample.chunk_id,
+            sample_type=sample.sample_type,
             sample_id=sample.id,
             failed_criteria=failed,
             scores=scores,

@@ -40,9 +40,9 @@ def test_a_single_failing_criterion_rejects_the_sample_without_averaging(
     result = run(make_config(), [tea], gen, run_dir, judge_client=judge)
 
     rejected = read_jsonl(run_dir / "rejected.jsonl")
-    assert [(r["stage"], r["reason"], r["failed_criteria"]) for r in rejected] == [
-        ("judge", "below_threshold", ["clarity"])
-    ]
+    assert [
+        (r["stage"], r["reason"], r["sample_type"], r["failed_criteria"]) for r in rejected
+    ] == [("judge", "below_threshold", "factual", ["clarity"])]
     scores = rejected[0]["scores"]
     assert isinstance(scores, dict)
     assert scores["clarity"] == {"score": 2, "rationale": "scored 2"}
@@ -102,7 +102,7 @@ def test_two_invalid_judge_replies_reject_the_sample_with_the_raw_text(
     result = run(make_config(), [tea], gen, run_dir, judge_client=judge)
 
     rejected = read_jsonl(run_dir / "rejected.jsonl")
-    assert [(r["stage"], r["reason"], r["raw_text"]) for r in rejected] == [
-        ("judge", "invalid_output", "still nope")
+    assert [(r["stage"], r["reason"], r["sample_type"], r["raw_text"]) for r in rejected] == [
+        ("judge", "invalid_output", "factual", "still nope")
     ]
     assert result.accepted == 0

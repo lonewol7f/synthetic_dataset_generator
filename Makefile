@@ -1,4 +1,4 @@
-.PHONY: check lint typecheck test build eval
+.PHONY: check lint typecheck test build eval install-check
 
 check: lint typecheck test build
 
@@ -18,3 +18,7 @@ build:
 # Real models, slow; not part of `check`. Needs Ollama running with the judge model pulled.
 eval:
 	uv run python -m groundset.eval
+
+# Builds the wheel and runs it through uvx. Needs network (uvx fetches the dependencies).
+install-check: build
+	uvx --from "$$(ls -t dist/*.whl | head -1)" groundset --help

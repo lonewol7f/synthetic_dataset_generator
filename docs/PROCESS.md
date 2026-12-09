@@ -13,6 +13,8 @@ Generating and judging with local models needs Ollama running, with the models p
 
 `make eval` runs separately because it calls real models on the frozen cases in `eval/` (hand labels and a SQuAD 2.0 slice). It is slower, and with a paid API it needs the key in `.env` and costs a little each run.
 
+`make install-check` builds the wheel and runs `groundset --help` from it through `uvx`. It stays outside `make check` because `uvx` needs the network.
+
 The pre-commit hook runs the format, lint, type and unit test checks on every commit.
 
 ## Workflow

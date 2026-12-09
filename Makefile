@@ -1,4 +1,4 @@
-.PHONY: check lint typecheck test build
+.PHONY: check lint typecheck test build eval
 
 check: lint typecheck test build
 
@@ -14,3 +14,7 @@ test:
 
 build:
 	uv build
+
+# Real models, slow; not part of `check`. Needs Ollama running with the judge model pulled.
+eval:
+	uv run python -m groundset.eval

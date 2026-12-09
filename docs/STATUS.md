@@ -2,6 +2,17 @@
 
 Newest first. Add a few lines at the top after each change: what was done, what's next, anything blocking.
 
+## 2026-12-09
+
+- **Done (#15):** `make eval` (`python -m groundset.eval`, not a `groundset` command) judges frozen cases in `eval/` and reports, per sample type and overall, how often the judge's verdict matches the label, plus `accepted bad`, `rejected good` and `no verdict`. Cases: 24 blind hand labels (`labels-v1.jsonl`), the 7 judge rejections labelled afterwards (`labels-rejects-v1.jsonl`, not blind), and the first 100 questions of a fixed 150-question SQuAD 2.0 dev slice (`squad-slice-v1.json`, sources and hashes in `eval/SOURCES.md`). SQuAD bad cases are built, not invented: an answerable question with another question's answer (factual), and an answerable question given a declining answer (unanswerable). Not in `make check`. A non-Ollama judge shows calls, tokens and host first and honours `max_calls`; `make eval` cannot pass `--yes`, so run `uv run python -m groundset.eval --yes` for that.
+- **First real run** (judge `qwen3:4b`, `think: false`, Ollama; nothing else changed):
+  - Blind 24 (23 good, 1 bad): agreement 19/24. By type: factual 6/6, false premise 5/6, reasoning 2/6, unanswerable 6/6. The judge rejected 4 good samples (3 reasoning, 1 false premise) and accepted the 1 bad one.
+  - The 7 judge rejections from the earlier run (5 good, 2 bad): agreement 4/7. Judged again, it accepted both bad ones and rejected 1 of the 5 good ones. The verdicts changed between runs, so a verdict on one sample is not stable.
+  - SQuAD, first 100 questions (100 good, 125 bad cases): factual 116/125 (rejected 8 good, accepted 1 swapped answer); unanswerable 43/100. All 37 genuine unanswerable questions were accepted, and 57 of the 63 answerable questions given a declining answer were accepted too.
+- **What it shows:** with this judge the unanswerable rubric barely tells a real unanswerable question from an answerable one given a declining answer. The reasoning rubric rejects about half of the labelled-good reasoning samples. The factual rubric holds up on SQuAD. The blind set has only 1 bad label, so its per-type rows say little about what the judge lets through; the built SQuAD negatives are the stronger test for that.
+- **Open (#15):** these are the first numbers, from one run with one judge model, with no before/after comparison yet. Decline text, file names and the default question count are fixed in code. The eval rebuilds `Sample` and `Chunk` records with placeholder generator and prompt names.
+- **Next:** #16 (README and install check). Then decide whether to tighten the unanswerable and reasoning rubrics, using `make eval` before and after.
+
 ## 2026-12-05
 
 - **Done (#3, on branch `feat/groundset-v1`):** installable `groundset` package, `make check`, pre-commit hook, model client with Ollama and stub backends (retry once, then `InvalidOutput` with the raw text), YAML config loader. `groundset --help` runs.
@@ -22,7 +33,6 @@ Newest first. Add a few lines at the top after each change: what was done, what'
 - **Open (#14):** a rejection made in review is recorded only in `review_decisions.jsonl` (no reason, not copied to `rejected.jsonl`). `MissingExtraError` lives in `pipeline/export.py` and the review launcher imports it from there. The app reads `judged.jsonl` as it was at launch; rerunning `judge` underneath it is not handled. No keyboard shortcuts, no filtering by score.
 - **Done (no ticket):** `think` on an Ollama model in config (`think: false` turns off a thinking model's reasoning; unset keeps the model default; a config error for other providers). On the smoke run, qwen3:4b as judge took about 30 minutes for 18 samples with thinking on and 2.5 minutes with it off, with the same verdict on 17 of 18.
 - **Fixed (no ticket):** `target_samples` was ignored when there were more chunks than the target: every chunk got a call for every type, and the generator's extra samples were kept (the labelling run asked for 32 and made 204). Generation now plans `ceil(target x share x overgenerate)` samples per type, interleaves the types and lays them evenly over the chunks, so a small target asks only some chunks and types land on different text. Samples beyond what a call asked for are dropped. The estimate uses the same plan.
-- **Next:** #15 needs your fixture choices and about 20 hand labels; #16 (README and install check) follows.
 
 - **Done:** wrote the process and learnings docs. Settled the v1 design in a grilling session: spec in issue #2, terms in `GLOSSARY.md`, ADR-0001 (benchmark first) and ADR-0002 (seed examples are not grounding). Renamed to `groundset`, since `synthgen` is taken on PyPI. No code yet.
 - **Next:** spec #2 is split into tickets #3 to #16 (sub-issues of #2, with blocking links). Start with #3 (skeleton and model client), then #4 (tracer bullet). #15 (`make eval`) needs me to pick and label the fixtures.

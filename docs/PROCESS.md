@@ -11,7 +11,7 @@ Generating and judging with local models needs Ollama running, with the models p
 - pytest with 80% coverage
 - `uv build`
 
-`make eval` runs separately because it calls real models on the fixed test corpus. It is slower, and with a paid API it needs the key in `.env` and costs a little each run.
+`make eval` runs separately because it calls real models on the frozen cases in `eval/` (hand labels and a SQuAD 2.0 slice). It is slower, and with a paid API it needs the key in `.env` and costs a little each run.
 
 The pre-commit hook runs the format, lint, type and unit test checks on every commit.
 

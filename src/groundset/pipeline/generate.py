@@ -47,10 +47,26 @@ def _prompt(sample_type: GeneratedType, chunk: Chunk, count: int, seeds: list[Se
     return prompt + examples.replace("{examples}", lines)
 
 
-def per_chunk(config: Config, share: float, chunk_count: int) -> int:
-    """Ask for a little more than the target, spread over the chunks."""
-    wanted = config.target_samples * share * config.overgenerate
-    return max(1, math.ceil(wanted / chunk_count))
+def plan(config: Config, chunk_count: int) -> dict[GeneratedType, list[int]]:
+    """How many samples of each type to ask each chunk for.
+
+    Each type gets a little more than its share of the target. The samples of all types
+    are interleaved in proportion and laid evenly over the chunks, so a small target
+    asks only some chunks, and different types land on different text.
+    """
+    wanted = {
+        sample_type: math.ceil(config.target_samples * share * config.overgenerate)
+        for sample_type, share in config.type_mix.items()
+    }
+    order = sorted(
+        ((j + 0.5) / count, sample_type)
+        for sample_type, count in wanted.items()
+        for j in range(count)
+    )
+    counts = {sample_type: [0] * chunk_count for sample_type in wanted}
+    for k, (_, sample_type) in enumerate(order):
+        counts[sample_type][k * chunk_count // len(order)] += 1
+    return counts
 
 
 def _generate_unit(
@@ -86,7 +102,7 @@ def _generate_unit(
             generator_model=client.model,
             prompt_version=_prompt_version(sample_type, seeds),
         )
-        for index, draft in enumerate(result.samples)
+        for index, draft in enumerate(result.samples[:count])
     ]
     return ProgressUnit(key=key, samples=samples)
 
@@ -99,16 +115,19 @@ def generate_samples(
     done: dict[str, ProgressUnit],
     on_unit: Callable[[ProgressUnit], None],
 ) -> tuple[list[Sample], list[RejectedSample]]:
-    """Generate for every chunk and type. Units in `done` are reused, new ones go to `on_unit`."""
+    """Generate what the plan asks of each chunk; reuse units in `done`, report new ones."""
     samples: list[Sample] = []
     rejected: list[RejectedSample] = []
-    for chunk in chunks:
-        for sample_type, share in config.type_mix.items():
+    counts = plan(config, len(chunks))
+    for position, chunk in enumerate(chunks):
+        for sample_type, per_chunk in counts.items():
+            count = per_chunk[position]
+            if count == 0:
+                continue
             key = f"{chunk.id}|{sample_type}"
             if key in done:
                 unit = done[key]
             else:
-                count = per_chunk(config, share, len(chunks))
                 unit = _generate_unit(chunk, sample_type, count, client, seeds)
                 on_unit(unit)
             samples.extend(unit.samples)

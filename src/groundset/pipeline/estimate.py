@@ -5,7 +5,7 @@ from pydantic import BaseModel
 
 from groundset.config import Config, ModelConfig
 from groundset.pipeline import stages
-from groundset.pipeline.generate import per_chunk
+from groundset.pipeline.generate import plan
 from groundset.pipeline.records import Chunk
 from groundset.pipeline.store import read_jsonl
 
@@ -26,17 +26,18 @@ def estimate(config: Config, run_dir: Path, which: set[Literal["generate", "judg
     chunks = read_jsonl(run_dir / stages.CHUNKS, Chunk)
     words = sum(len(chunk.text.split()) for chunk in chunks)
     calls = tokens = 0
-    for share in config.type_mix.values():
-        count = per_chunk(config, share, len(chunks))
+    words_per_chunk = words / max(len(chunks), 1)
+    for per_chunk in plan(config, len(chunks)).values():
+        asked = [count for count in per_chunk if count]
+        judged = sum(asked)
         if "generate" in which:
-            calls += len(chunks)
-            tokens += int(words * TOKENS_PER_WORD)
-            tokens += len(chunks) * (PROMPT_OVERHEAD_TOKENS + count * TOKENS_PER_SAMPLE)
+            calls += len(asked)
+            tokens += int(words_per_chunk * len(asked) * TOKENS_PER_WORD)
+            tokens += len(asked) * PROMPT_OVERHEAD_TOKENS + judged * TOKENS_PER_SAMPLE
         if "judge" in which:
-            judged = count * len(chunks)
             calls += judged
             tokens += judged * PROMPT_OVERHEAD_TOKENS
-            tokens += int(words / max(len(chunks), 1) * TOKENS_PER_WORD) * judged
+            tokens += int(words_per_chunk * TOKENS_PER_WORD) * judged
     used = [("generator", config.generator)] if "generate" in which else []
     used += [("judge", config.judge)] if "judge" in which else []
     return Estimate(

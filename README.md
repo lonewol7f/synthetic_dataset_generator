@@ -91,7 +91,7 @@ pip install ".[review]"
 groundset review runs/RUN
 ```
 
-Opens a local app (`http://localhost:8501`, bound to this computer) showing each judged sample with its chunk and the judge's scores. Accept, reject (with a reason) or edit; decisions are saved apart from the judge's output and applied at export, which also lists rejected samples and your reason in `rejected.jsonl`.
+Opens a local app (`http://localhost:8501`, reachable only from this computer under a local host name; a run directory that has its own `.streamlit/` folder is refused) showing each judged sample with its chunk and the judge's scores. Accept, reject (with a reason) or edit; decisions are saved apart from the judge's output and applied at export, which also lists rejected samples and your reason in `rejected.jsonl`.
 
 ## Export
 

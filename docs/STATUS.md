@@ -4,6 +4,7 @@ Newest first. Add a few lines at the top after each change: what was done, what'
 
 ## 2026-12-10
 
+- **Done (#22, SEC-03):** the review app accepts only the Host names `localhost`, `127.0.0.1` and `::1`, sets CORS and XSRF protection explicitly, and runs inside the run directory, so the caller's `.streamlit/` does not apply. A run directory with its own `.streamlit/` is refused, and `python -P` stops Python files there from being imported. Checked by hand on a stub-built run: the page opens, a `Host: evil.example:8501` websocket gets 403, and a planted `streamlit.py` does not run.
 - **Done (#21, SEC-07):** neither backend follows redirects, so the API key goes only to the configured host. A 3xx reply raises `BackendError` with the configured URL and the target.
 - **Done (#20, SEC-08):** a model `host` must use `https`, or `http` for a loopback address. Configs with a remote `http://` host, including old run directory snapshots, no longer load.
 - **Done (#19, SEC-02):** the gate also covers any model whose host is not loopback, so a remote Ollama server is asked about, and `--yes` alone does not cover it. `python -m groundset.eval` uses the same rule and gains `--trust-config`.

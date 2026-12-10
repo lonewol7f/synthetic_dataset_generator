@@ -17,7 +17,7 @@ from groundset.pipeline.export import MissingExtraError
 from groundset.pipeline.runner import NoSourcesError, find_sources, new_run_dir, run
 from groundset.pipeline.seeds import SeedError
 from groundset.pipeline.stages import JUDGED, MissingInputError, require
-from groundset.review.launch import PORT, launch
+from groundset.review.launch import PORT, UntrustedRunDirError, launch
 from groundset.terminal.confirm import ask_before_sending
 
 app = typer.Typer(
@@ -52,6 +52,7 @@ def _friendly_errors() -> Iterator[None]:
         SeedError,
         MaxCallsReached,
         MissingExtraError,
+        UntrustedRunDirError,
     ) as err:
         # Only these two are laid out over several lines; a newline elsewhere came from outside.
         multiline = isinstance(err, ConfigError | SeedError)
@@ -150,8 +151,8 @@ def review_command(run_dir: RunDirArg) -> None:
     """Review judged samples in a local browser app: accept, reject or edit each one."""
     with _friendly_errors():
         require(run_dir, JUDGED, "judge")
-        typer.echo(f"Review app: http://localhost:{PORT} (Ctrl+C to stop)")
-        launch(run_dir)
+        banner = f"Review app: http://localhost:{PORT} (Ctrl+C to stop)"
+        launch(run_dir, before_start=lambda: typer.echo(banner))
 
 
 @app.command("export")

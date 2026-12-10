@@ -4,6 +4,7 @@ Newest first. Add a few lines at the top after each change: what was done, what'
 
 ## 2026-12-10
 
+- **Done (no ticket):** GitHub Actions runs `make check` on Python 3.11 for pushes to `main` and for pull requests (`.github/workflows/check.yml`).
 - **Done (no ticket):** README rewritten to lead with sample output from a real run, a review app screenshot (`docs/images/`) and the eval results. The input and config for that run are in `examples/`.
 - **Done (#25, SEC-04 part 2):** new prompt and rubric versions (`*.v2`, `judge_unanswerable.v3`, `examples.v2`) put the chunk, question, gold answer and seed examples between tags and tell the model they are data, not instructions. A closing tag inside that text is rewritten so it cannot end its block. Old version files are unchanged. A run interrupted before this change keeps its finished samples from the old prompts unless resumed with `--force`. Not caught: lookalike closing tags (full-width or zero-width characters) and forged opening tags.
 - **`make eval` before and after #25** (judge `qwen3:4b`, `think: false`, temperature 0). Agreement dropped on factual and unanswerable; accepted by the user. The eval does not test injection.

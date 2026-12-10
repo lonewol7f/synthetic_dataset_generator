@@ -1,5 +1,7 @@
 # groundset
 
+[![check](https://github.com/lonewol7f/synthetic_dataset_generator/actions/workflows/check.yml/badge.svg)](https://github.com/lonewol7f/synthetic_dataset_generator/actions/workflows/check.yml)
+
 **Turn your documents into a test set for your RAG pipeline, using local models on a laptop.**
 
 You can't tell whether a retrieval pipeline is any good without questions that have known answers, and writing them by hand is slow. groundset reads PDFs and Markdown, writes question-answer pairs grounded in them, has a second model judge each one, lets you review the survivors, and exports a benchmark.

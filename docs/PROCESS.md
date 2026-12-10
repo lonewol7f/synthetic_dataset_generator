@@ -1,6 +1,6 @@
 # Process
 
-`uv sync --all-extras` installs the dependencies. Run `uv run pre-commit install` once after cloning to set up the git pre-commit hook. `uv run groundset --help` lists the CLI commands, and `uv run streamlit run src/groundset/ui.py --server.address localhost` starts the review UI at `http://localhost:8501`, which stays local to this computer.
+`uv sync --frozen --all-extras` installs the dependencies at the versions in `uv.lock`. Run `uv run pre-commit install` once after cloning to set up the git pre-commit hook. `uv run groundset --help` lists the CLI commands, and `uv run groundset review RUN_DIR` starts the review UI at `http://localhost:8501`, which stays local to this computer.
 
 Generating and judging with local models needs Ollama running, with the models pulled (`ollama pull <model>`).
 
@@ -11,7 +11,9 @@ Generating and judging with local models needs Ollama running, with the models p
 - pytest with 80% coverage
 - `uv build`
 
-`make eval` runs separately because it calls real models on the fixed test corpus. It is slower, and with a paid API it needs the key in `.env` and costs a little each run.
+`make eval` runs separately because it calls real models on the frozen cases in `eval/` (hand labels and a SQuAD 2.0 slice). It is slower, and with a paid API it needs the key in `.env` and costs a little each run.
+
+`make install-check` builds the wheel and runs `groundset --help` from it through `uvx`. It stays outside `make check` because `uvx` needs the network.
 
 The pre-commit hook runs the format, lint, type and unit test checks on every commit.
 

@@ -68,6 +68,10 @@ _Avoid_: Job, batch, session
 **Generator model**:
 The model that writes samples from chunks.
 
+**Eval case**:
+A sample with a known right verdict, good or bad, used to measure how often the judge agrees. It comes from a person's hand label or is built from a public dataset. Not a Review decision.
+_Avoid_: Test case, ground truth
+
 **Judge model**:
 The model that scores samples against their chunk. Ideally a different model from the generator model.
 _Avoid_: Evaluator, grader, critic

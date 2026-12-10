@@ -1,0 +1,3 @@
+# Models for `make eval`. Only the judge is called; the generator is listed because the config requires it.
+generator: {provider: ollama, model: "gemma4:e2b-it-qat"}
+judge: {provider: ollama, model: "qwen3:4b", think: false}

@@ -4,6 +4,7 @@ import urllib.error
 import urllib.request
 
 from groundset.models.client import BackendError
+from groundset.models.transport import open_url
 
 
 class OpenAICompatBackend:
@@ -46,7 +47,7 @@ class OpenAICompatBackend:
             headers={"Content-Type": "application/json", "Authorization": f"Bearer {key}"},
         )
         try:
-            with urllib.request.urlopen(request, timeout=self._timeout) as response:
+            with open_url(request, self._timeout) as response:
                 body: object = json.load(response)
         except (urllib.error.URLError, TimeoutError, json.JSONDecodeError) as err:
             raise BackendError(

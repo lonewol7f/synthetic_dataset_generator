@@ -16,12 +16,12 @@ class ConfigError(Exception):
     """The config file is missing, unreadable or has invalid values."""
 
 
-def is_loopback(host: str) -> bool:
+def is_loopback(url: str) -> bool:
     try:
-        parts = urlsplit(host)
+        parts = urlsplit(url)
         name = parts.hostname or ""
         # urlsplit and the code that opens the connection can read such an address differently.
-        if not host.isprintable() or any(char in parts.netloc for char in "@\\%"):
+        if not url.isprintable() or any(char in parts.netloc for char in "@\\%"):
             return False
         return name == "localhost" or ipaddress.ip_address(name).is_loopback
     except ValueError:

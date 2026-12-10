@@ -80,6 +80,8 @@ Before the first call to a non-Ollama provider, or to any model on another compu
 groundset run docs/ --yes --trust-config
 ```
 
+Requests to a model on this computer never go through a proxy; others follow your proxy settings.
+
 An Ollama server on another computer is never a default host, so it needs both flags too. `python -m groundset.eval` follows the same rules.
 
 ## Review

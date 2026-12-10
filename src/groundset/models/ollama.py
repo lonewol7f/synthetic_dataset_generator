@@ -4,6 +4,7 @@ import urllib.request
 
 from groundset.models.client import BackendError
 from groundset.models.printable import printable
+from groundset.models.transport import open_url
 
 # At temperature 0 a model that starts repeating itself never stops on its own. A cut-off reply
 # fails validation and costs one sample; without the cap the request times out and ends the run.
@@ -46,7 +47,7 @@ class OllamaBackend:
             headers={"Content-Type": "application/json"},
         )
         try:
-            with urllib.request.urlopen(request, timeout=self._timeout) as response:
+            with open_url(request, self._timeout) as response:
                 body: object = json.load(response)
         except (urllib.error.URLError, TimeoutError, json.JSONDecodeError) as err:
             raise BackendError(

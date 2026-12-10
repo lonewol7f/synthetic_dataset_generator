@@ -209,9 +209,10 @@ def test_the_gate_names_the_key_variable_of_every_openai_model(tmp_path: Path) -
 
 
 def test_control_characters_from_the_config_never_reach_the_terminal(tmp_path: Path) -> None:
+    # The escape sequence sits in the path: its "[" in the host name would fail to load.
     config = (
         'generator: {provider: openai, model: "g\\e[8m", '
-        'host: "https://a\\e[2K\\rhttps://api.openai.com/v1", api_key_env: "KEY\\e[2K"}\n'
+        'host: "https://a/\\e[2K\\rhttps://api.openai.com/v1", api_key_env: "KEY\\e[2K"}\n'
         "judge: {provider: ollama, model: j, host: 'http://127.0.0.1:1'}\n"
     )
 
@@ -299,9 +300,25 @@ def test_a_host_with_a_tab_in_it_is_not_taken_for_this_computer(tmp_path: Path) 
     path = tmp_path / "config.yaml"
     path.write_text(
         "generator: {provider: ollama, model: g}\n"
-        'judge: {provider: ollama, model: j, host: "http://local\\thost:11434"}\n'
+        'judge: {provider: ollama, model: j, host: "https://local\\thost:11434"}\n'
     )
     config = load_config(path)
     stages.ingest(config, [DOCS / "tea.md"], tmp_path / "run")
 
     assert [g.role for g in estimate(config, tmp_path / "run", {"judge"}).remote] == ["judge"]
+
+
+def test_a_host_disguised_with_escape_codes_is_refused_without_printing_them(
+    tmp_path: Path,
+) -> None:
+    config = (
+        'generator: {provider: openai, model: g, host: "https://a\\e[2K\\rhttps://api.openai.com/v1"}\n'
+        "judge: {provider: ollama, model: j}\n"
+    )
+
+    result = invoke(tmp_path, config, color=True)
+
+    assert result.exit_code == 1
+    assert "generator.host" in result.output
+    assert "\x1b" not in result.output
+    assert "\r" not in result.output

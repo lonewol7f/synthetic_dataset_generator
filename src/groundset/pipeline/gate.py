@@ -1,11 +1,8 @@
 """Which models the user is asked about before a run, and when `--yes` may answer for them."""
 
-import ipaddress
-from urllib.parse import urlsplit
-
 from pydantic import BaseModel
 
-from groundset.config import DEFAULT_HOSTS, DEFAULT_KEY_ENV, ModelConfig
+from groundset.config import DEFAULT_HOSTS, DEFAULT_KEY_ENV, ModelConfig, is_loopback
 from groundset.models.printable import printable
 
 
@@ -28,18 +25,6 @@ class GatedModel(BaseModel):
         if model.provider == "openai":
             line += f", key from ${model.api_key_env}"
         return printable(line)
-
-
-def is_loopback(host: str) -> bool:
-    try:
-        parts = urlsplit(host)
-        name = parts.hostname or ""
-        # urllib and urlsplit disagree on where such an address points, so do not trust it.
-        if not host.isprintable() or any(char in parts.netloc for char in "@\\%"):
-            return False
-        return name == "localhost" or ipaddress.ip_address(name).is_loopback
-    except ValueError:
-        return False
 
 
 def gated_models(models: list[tuple[str, ModelConfig]]) -> list[GatedModel]:

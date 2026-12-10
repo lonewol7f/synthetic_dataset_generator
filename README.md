@@ -57,7 +57,7 @@ Stages that already finished are skipped. `--force` on a stage command reruns th
 
 | Key | Meaning |
 |---|---|
-| `generator`, `judge` | Model each: `provider` (`ollama` or `openai`), `model`, optional `host`, `api_key_env`. Optional `temperature`: the judge defaults to 0 so verdicts repeat, the generator keeps the model default, and `temperature: null` gives the judge its model default (some hosted reasoning models require it). Ollama only: `think: false` turns off a thinking model's reasoning. |
+| `generator`, `judge` | Model each: `provider` (`ollama` or `openai`), `model`, optional `host`, `api_key_env`. A `host` must start with `https://`; `http://` is allowed only for this computer (`localhost`, `127.0.0.0/8`, `::1`). Optional `temperature`: the judge defaults to 0 so verdicts repeat, the generator keeps the model default, and `temperature: null` gives the judge its model default (some hosted reasoning models require it). Ollama only: `think: false` turns off a thinking model's reasoning. |
 | `type_mix` | Share of each sample type, summing to 1 (default all factual). |
 | `target_samples`, `overgenerate` | How many samples to aim for, and the extra share generated to cover rejections (default 50 and 1.25). |
 | `judge_thresholds` | Minimum score (1 to 5) per criterion; default 4. A sample fails on any single criterion. |

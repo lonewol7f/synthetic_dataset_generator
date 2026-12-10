@@ -4,6 +4,7 @@ Newest first. Add a few lines at the top after each change: what was done, what'
 
 ## 2026-12-10
 
+- **Done (#20, SEC-08):** a model `host` must use `https`, or `http` for a loopback address. Configs with a remote `http://` host, including old run directory snapshots, no longer load.
 - **Done (#19, SEC-02):** the gate also covers any model whose host is not loopback, so a remote Ollama server is asked about, and `--yes` alone does not cover it. `python -m groundset.eval` uses the same rule and gains `--trust-config`.
 - **Open (from review of #19):** urllib honours `HTTP_PROXY`/`HTTPS_PROXY`, so with a proxy set and `localhost` not in `no_proxy`, text for a loopback model goes through the proxy without the gate. Not covered by the spec; the opener in #21 is a natural place to fix it.
 - **Done (#18, SEC-01 and SEC-11):** the gate shows each gated model's role, model, host and key variable name. `--yes` skips the question only for the default key variable with the default or a loopback host; otherwise it needs the new `--trust-config` flag (`run`, `generate`, `judge`). Control characters are removed from gate lines and CLI errors.

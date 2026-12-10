@@ -84,8 +84,8 @@ def test_an_invalid_judge_reply_is_retried_through_the_model_client(
 def test_same_model_name_on_a_different_host_still_warns(tea: Path, tmp_path: Path) -> None:
     gen, judge = clients(gen=[reply("Q?", "A")], judge=[judge_reply()])
     config = make_config(
-        generator={"provider": "ollama", "model": "one-model", "host": "http://a:11434"},
-        judge={"provider": "ollama", "model": "one-model", "host": "http://b:11434"},
+        generator={"provider": "ollama", "model": "one-model", "host": "https://a:11434"},
+        judge={"provider": "ollama", "model": "one-model", "host": "https://b:11434"},
     )
 
     result = run(config, [tea], gen, tmp_path / "run-1", judge_client=judge)

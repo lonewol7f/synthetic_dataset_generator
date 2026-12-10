@@ -1,5 +1,7 @@
+import ipaddress
 from pathlib import Path
 from typing import Literal
+from urllib.parse import urlsplit
 
 import yaml
 from pydantic import BaseModel, ConfigDict, Field, ValidationError, field_validator, model_validator
@@ -14,6 +16,18 @@ class ConfigError(Exception):
     """The config file is missing, unreadable or has invalid values."""
 
 
+def is_loopback(host: str) -> bool:
+    try:
+        parts = urlsplit(host)
+        name = parts.hostname or ""
+        # urlsplit and the code that opens the connection can read such an address differently.
+        if not host.isprintable() or any(char in parts.netloc for char in "@\\%"):
+            return False
+        return name == "localhost" or ipaddress.ip_address(name).is_loopback
+    except ValueError:
+        return False
+
+
 class ModelConfig(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
@@ -25,6 +39,22 @@ class ModelConfig(BaseModel):
     think: bool | None = None
     # Unset keeps the model default, except for the judge, which defaults to 0.
     temperature: float | None = Field(default=None, ge=0, le=2)
+
+    @field_validator("host")
+    @classmethod
+    def _https_unless_loopback(cls, host: str) -> str:
+        """Documents and keys must not cross the network in cleartext."""
+        if not host:
+            return host
+        try:
+            scheme = urlsplit(host).scheme
+        except ValueError:
+            scheme = ""  # not a URL at all; the message below says what one looks like
+        if scheme == "https" or (scheme == "http" and is_loopback(host)):
+            return host
+        raise ValueError(
+            "use https://. Only a host on this computer, such as localhost, may use http://"
+        )
 
     @model_validator(mode="after")
     def _provider_defaults(self) -> "ModelConfig":

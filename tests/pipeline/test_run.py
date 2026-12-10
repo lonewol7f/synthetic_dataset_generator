@@ -43,7 +43,7 @@ def test_run_directory_holds_snapshot_chunks_and_generated_samples(
     assert len(generated) == 1
     assert generated[0]["chunk_id"] == chunks[0]["id"]
     assert generated[0]["generator_model"] == "stub"
-    assert generated[0]["prompt_version"] == "factual.v1"
+    assert generated[0]["prompt_version"] == "factual.v2"
     assert (run_dir / "rejected.jsonl").read_text() == ""
 
 

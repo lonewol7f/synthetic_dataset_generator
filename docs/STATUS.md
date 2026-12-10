@@ -4,6 +4,20 @@ Newest first. Add a few lines at the top after each change: what was done, what'
 
 ## 2026-12-10
 
+- **Done (#25, SEC-04 part 2):** new prompt and rubric versions (`*.v2`, `judge_unanswerable.v3`, `examples.v2`) put the chunk, question, gold answer and seed examples between tags and tell the model they are data, not instructions. A closing tag inside that text is rewritten so it cannot end its block. Old version files are unchanged. A run interrupted before this change keeps its finished samples from the old prompts unless resumed with `--force`. Not caught: lookalike closing tags (full-width or zero-width characters) and forged opening tags.
+- **`make eval` before and after #25** (judge `qwen3:4b`, `think: false`, temperature 0). Agreement dropped on factual and unanswerable; accepted by the user. The eval does not test injection.
+
+  | | Before | After |
+  |---|---|---|
+  | Blind labels | 20/24 | 20/24 |
+  | - factual / false premise / reasoning / unanswerable | 6/6, 4/6, 4/6, 6/6 | 6/6, 5/6, 4/6, 5/6 |
+  | Earlier rejections | 4/7 | 5/7 |
+  | - factual / false premise / reasoning | 2/3, 0/1, 2/3 | 2/3, 0/1, 3/3 |
+  | SQuAD factual | 122/125 | 119/125 |
+  | SQuAD unanswerable | 85/100 | 83/100 |
+  | All sets | 231/256 | 227/256 |
+  | Bad samples accepted / good samples rejected | 7 / 18 | 8 / 21 |
+
 - **Done (#27, SEC-09, SEC-10, SEC-12):** README and PROCESS install with `uv sync --frozen`; the embedding model is cached in `~/.cache/groundset` (or `$XDG_CACHE_HOME/groundset`), so an existing temp-folder copy is downloaded again on first use; `.gitignore` covers `.env.*`, `*.pem`, `*.key` and `.streamlit/secrets.toml`.
 - **Fixed (no ticket, from #27):** the missing-extra error messages now give `uv sync --frozen --inexact --no-dev --extra <name>` instead of `pip install`, so they use the lockfile and keep extras already installed.
 - **Done (#26, SEC-06):** in the CSV export, a cell starting with `=`, `+`, `-`, `@`, tab or CR gets a leading `'`. Other formats keep the exact text.

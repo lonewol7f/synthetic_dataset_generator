@@ -40,9 +40,9 @@ def test_a_balanced_run_exports_both_types_and_reports_the_achieved_mix(
     exported = read_jsonl(run_dir / "export" / "benchmark.jsonl")
     assert [s["sample_type"] for s in exported] == ["factual", "reasoning"]
     judged = read_jsonl(run_dir / "judged.jsonl")
-    assert [j["rubric_version"] for j in judged] == ["judge_factual.v1", "judge_reasoning.v1"]
+    assert [j["rubric_version"] for j in judged] == ["judge_factual.v2", "judge_reasoning.v2"]
     generated = read_jsonl(run_dir / "generated.jsonl")
-    assert [g["prompt_version"] for g in generated] == ["factual.v1", "reasoning.v1"]
+    assert [g["prompt_version"] for g in generated] == ["factual.v2", "reasoning.v2"]
     assert result.achieved_mix == {"factual": 0.5, "reasoning": 0.5}
     assert result.warnings == []
 

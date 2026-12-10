@@ -53,8 +53,8 @@ def test_each_sample_carries_models_versions_scores_and_rationales(
     meta = row["meta"]
     assert isinstance(meta, dict)
     assert meta["generator_model"] == "stub" and meta["judge_model"] == "stub"
-    assert meta["prompt_version"] == "factual.v1"
-    assert meta["rubric_version"] == "judge_factual.v1"
+    assert meta["prompt_version"] == "factual.v2"
+    assert meta["rubric_version"] == "judge_factual.v2"
     assert meta["scores"]["clarity"] == {"score": 4, "rationale": "scored 4"}
 
 

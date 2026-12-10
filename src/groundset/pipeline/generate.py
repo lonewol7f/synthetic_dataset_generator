@@ -10,10 +10,10 @@ from groundset.pipeline.seeds import Seed
 from groundset.prompts import fill
 
 PROMPT_VERSIONS: dict[GeneratedType, str] = {
-    "factual": "factual.v1",
-    "reasoning": "reasoning.v1",
-    "false_premise": "false_premise.v1",
-    "unanswerable": "unanswerable.v1",
+    "factual": "factual.v2",
+    "reasoning": "reasoning.v2",
+    "false_premise": "false_premise.v2",
+    "unanswerable": "unanswerable.v2",
 }
 
 
@@ -26,7 +26,7 @@ class _Reply(BaseModel):
     samples: list[_GeneratedSample]
 
 
-EXAMPLES_VERSION = "examples.v1"
+EXAMPLES_VERSION = "examples.v2"
 
 
 def _prompt_version(sample_type: GeneratedType, seeds: list[Seed]) -> str:

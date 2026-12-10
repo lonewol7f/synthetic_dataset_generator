@@ -26,7 +26,7 @@ def test_a_passing_sample_carries_scores_rationales_judge_model_and_rubric_versi
         "answer_correctness": {"score": 5, "rationale": "scored 5"},
     }
     assert judged[0]["judge_model"] == "stub"
-    assert judged[0]["rubric_version"] == "judge_factual.v1"
+    assert judged[0]["rubric_version"] == "judge_factual.v2"
     assert len(read_jsonl(run_dir / "export" / "benchmark.jsonl")) == 1
     assert result.warnings == []
 

@@ -15,10 +15,10 @@ from groundset.pipeline.records import (
 from groundset.prompts import fill
 
 RUBRIC_VERSIONS: dict[str, str] = {
-    "factual": "judge_factual.v1",
-    "reasoning": "judge_reasoning.v1",
-    "false_premise": "judge_false_premise.v1",
-    "unanswerable": "judge_unanswerable.v2",
+    "factual": "judge_factual.v2",
+    "reasoning": "judge_reasoning.v2",
+    "false_premise": "judge_false_premise.v2",
+    "unanswerable": "judge_unanswerable.v3",
 }
 
 

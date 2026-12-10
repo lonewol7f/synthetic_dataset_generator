@@ -145,4 +145,4 @@ def test_samples_made_with_seeds_record_the_examples_template_in_their_prompt_ve
         judge_client=ModelClient(StubBackend([judge_reply()])),
     )
 
-    assert read_jsonl(run_dir / "generated.jsonl")[0]["prompt_version"] == "factual.v1+examples.v1"
+    assert read_jsonl(run_dir / "generated.jsonl")[0]["prompt_version"] == "factual.v2+examples.v2"

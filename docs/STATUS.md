@@ -5,7 +5,7 @@ Newest first. Add a few lines at the top after each change: what was done, what'
 ## 2026-12-10
 
 - **Done (#27, SEC-09, SEC-10, SEC-12):** README and PROCESS install with `uv sync --frozen`; the embedding model is cached in `~/.cache/groundset` (or `$XDG_CACHE_HOME/groundset`), so an existing temp-folder copy is downloaded again on first use; `.gitignore` covers `.env.*`, `*.pem`, `*.key` and `.streamlit/secrets.toml`.
-- **Open (from #27):** the missing-extra error messages still say `pip install 'groundset[...]'`, which does not use the lockfile.
+- **Fixed (no ticket, from #27):** the missing-extra error messages now give `uv sync --frozen --inexact --no-dev --extra <name>` instead of `pip install`, so they use the lockfile and keep extras already installed.
 - **Done (#26, SEC-06):** in the CSV export, a cell starting with `=`, `+`, `-`, `@`, tab or CR gets a leading `'`. Other formats keep the exact text.
 - **Done (#24, SEC-04 part 1):** prompts and rubrics are filled in one pass, so `{answer}` and the like inside a document, sample or seed example are never expanded. All 48 prompts rendered from the fixtures are byte-for-byte unchanged, so no version bump or `make eval`. Fencing the untrusted text is #25.
 - **Done (#23, SEC-05):** the review app shows everything read from the run directory as plain text. The scores table is now one block per criterion with its rationale. First UI tests (`tests/review/`, Streamlit `AppTest`), so the app is no longer excluded from coverage.

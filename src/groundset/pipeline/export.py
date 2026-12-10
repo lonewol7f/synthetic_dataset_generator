@@ -27,7 +27,14 @@ FORMULA_STARTS = ("=", "+", "-", "@", "\t", "\r")
 
 
 class MissingExtraError(Exception):
-    """An export format needs an optional dependency that is not installed."""
+    """A feature needs an optional dependency that is not installed."""
+
+    def __init__(self, need: str, extra: str) -> None:
+        # --inexact keeps the extras already installed; plain `uv sync` would remove them.
+        super().__init__(
+            f"{need}. Install it from your groundset clone with: "
+            f"uv sync --frozen --inexact --no-dev --extra {extra}"
+        )
 
 
 def _reviewed(
@@ -121,9 +128,7 @@ def _write_parquet(path: Path, rows: list[dict[str, str]]) -> None:
         import pyarrow as pa
         import pyarrow.parquet as pq
     except ImportError as err:
-        raise MissingExtraError(
-            "Parquet export needs pyarrow. Install it with: pip install 'groundset[parquet]'"
-        ) from err
+        raise MissingExtraError("Parquet export needs pyarrow", "parquet") from err
     schema = pa.schema([(name, pa.string()) for name in ExportedSample.model_fields])
     pq.write_table(pa.table(_columns(rows), schema=schema), path)
 
@@ -132,8 +137,6 @@ def _write_hf(path: Path, rows: list[dict[str, str]]) -> None:
     try:
         from datasets import Dataset, Features, Value
     except ImportError as err:
-        raise MissingExtraError(
-            "Hugging Face export needs datasets. Install it with: pip install 'groundset[hf]'"
-        ) from err
+        raise MissingExtraError("Hugging Face export needs datasets", "hf") from err
     features = Features({name: Value("string") for name in ExportedSample.model_fields})
     Dataset.from_dict(_columns(rows), features=features).save_to_disk(str(path))

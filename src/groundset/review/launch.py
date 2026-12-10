@@ -19,9 +19,7 @@ class UntrustedRunDirError(Exception):
 def launch(run_dir: Path, before_start: Callable[[], None] = lambda: None) -> None:
     """Run the review app for a run directory, reachable from this computer only."""
     if importlib.util.find_spec("streamlit") is None:
-        raise MissingExtraError(
-            "The review app needs streamlit. Install it with: pip install 'groundset[review]'"
-        )
+        raise MissingExtraError("The review app needs streamlit", "review")
     run_dir = run_dir.resolve()
     if (run_dir / ".streamlit").exists():
         raise UntrustedRunDirError(

@@ -4,13 +4,23 @@ import urllib.request
 
 from groundset.models.client import BackendError
 
+# At temperature 0 a model that starts repeating itself never stops on its own. A cut-off reply
+# fails validation and costs one sample; without the cap the request times out and ends the run.
+GREEDY_MAX_TOKENS = 4096
+
 
 class OllamaBackend:
     def __init__(
-        self, model: str, host: str, timeout: float = 300.0, think: bool | None = None
+        self,
+        model: str,
+        host: str,
+        timeout: float = 300.0,
+        think: bool | None = None,
+        temperature: float | None = None,
     ) -> None:
         self.model = model
         self._think = think
+        self._temperature = temperature
         self._url = f"{host.rstrip('/')}/api/chat"
         self._timeout = timeout
 
@@ -23,6 +33,11 @@ class OllamaBackend:
         }
         if self._think is not None:
             payload["think"] = self._think
+        if self._temperature is not None:
+            options: dict[str, float] = {"temperature": self._temperature}
+            if self._temperature == 0:
+                options["num_predict"] = GREEDY_MAX_TOKENS
+            payload["options"] = options
         request = urllib.request.Request(
             self._url,
             data=json.dumps(payload).encode(),

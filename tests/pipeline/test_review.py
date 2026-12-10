@@ -1,9 +1,13 @@
 import json
 from pathlib import Path
 
+import pytest
+
 from groundset.models.client import ModelClient
 from groundset.models.stub import StubBackend
+from groundset.pipeline.review import ReviewDecision, save_decision
 from groundset.pipeline.runner import run
+from groundset.pipeline.stages import judge
 from tests.pipeline.conftest import judge_reply, make_config, read_jsonl, reply
 
 QUESTIONS = ["How long to boil?", "What happens when lifted?", "How often to descale?"]
@@ -114,3 +118,69 @@ def test_review_decisions_never_change_the_judged_samples(kettle: Path, tmp_path
     export_again(kettle, run_dir)
 
     assert (run_dir / "judged.jsonl").read_text() == before
+
+
+def rejected_in_review(run_dir: Path) -> list[dict[str, object]]:
+    return [r for r in read_jsonl(run_dir / "rejected.jsonl") if r["stage"] == "review"]
+
+
+def test_a_review_rejection_is_kept_with_its_reason_among_the_rejected_samples(
+    kettle: Path, tmp_path: Path
+) -> None:
+    run_dir = tmp_path / "run-1"
+    ids = finished_run(kettle, run_dir)
+    decide(run_dir, {"sample_id": ids[1], "verdict": "reject", "note": "answer is vague"})
+
+    export_again(kettle, run_dir)
+
+    [record] = rejected_in_review(run_dir)
+    assert record["sample_id"] == ids[1]
+    assert record["reason"] == "rejected_in_review"
+    assert record["note"] == "answer is vague"
+    assert record["sample_type"] == "factual"
+
+
+def test_a_rejection_without_a_note_is_still_recorded(kettle: Path, tmp_path: Path) -> None:
+    run_dir = tmp_path / "run-1"
+    ids = finished_run(kettle, run_dir)
+    decide(run_dir, {"sample_id": ids[0], "verdict": "reject"})
+
+    export_again(kettle, run_dir)
+
+    [record] = rejected_in_review(run_dir)
+    assert record["note"] is None
+
+
+def test_accepting_a_sample_after_rejecting_it_removes_the_rejected_record(
+    kettle: Path, tmp_path: Path
+) -> None:
+    run_dir = tmp_path / "run-1"
+    ids = finished_run(kettle, run_dir)
+    decide(run_dir, {"sample_id": ids[0], "verdict": "reject", "note": "wrong"})
+    export_again(kettle, run_dir)
+    decide(run_dir, {"sample_id": ids[0], "verdict": "accept"})
+
+    export_again(kettle, run_dir)
+
+    assert rejected_in_review(run_dir) == []
+    assert len(exported(run_dir)) == 3
+
+
+def test_saving_a_rejection_without_a_reason_is_refused(tmp_path: Path) -> None:
+    with pytest.raises(ValueError, match="reason"):
+        save_decision(tmp_path, ReviewDecision(sample_id="s", verdict="reject", note="  "))
+
+    assert not (tmp_path / "review_decisions.jsonl").exists()
+
+
+def test_judging_again_clears_review_rejections_until_the_next_export(
+    kettle: Path, tmp_path: Path
+) -> None:
+    run_dir = tmp_path / "run-1"
+    ids = finished_run(kettle, run_dir)
+    decide(run_dir, {"sample_id": ids[0], "verdict": "reject", "note": "wrong"})
+    export_again(kettle, run_dir)
+
+    judge(make_config(), ModelClient(StubBackend([judge_reply()] * 3)), run_dir, force=True)
+
+    assert rejected_in_review(run_dir) == []

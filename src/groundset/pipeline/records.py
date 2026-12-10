@@ -42,6 +42,7 @@ class RejectedSample(BaseModel):
     raw_text: str | None = None
     sample_id: str | None = None
     duplicate_of: str | None = None
+    note: str | None = None  # the reviewer's reason, for a rejection made in review
     failed_criteria: list[str] | None = None
     scores: dict[str, CriterionScore] | None = None
 

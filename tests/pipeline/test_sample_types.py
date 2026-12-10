@@ -56,7 +56,7 @@ def test_an_unanswerable_sample_passes_its_own_rubric(tea: Path, tmp_path: Path)
     run_dir, result = run_one(tea, tmp_path, "unanswerable", UNANSWERABLE_PASS)
 
     judged = read_jsonl(run_dir / "judged.jsonl")[0]
-    assert judged["rubric_version"] == "judge_unanswerable.v1"
+    assert judged["rubric_version"] == "judge_unanswerable.v2"
     scores = judged["scores"]
     assert isinstance(scores, dict)
     assert set(scores) == {"answer_absent", "on_topic", "declines_to_answer"}

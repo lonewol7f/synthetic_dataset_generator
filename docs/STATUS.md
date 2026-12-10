@@ -2,6 +2,25 @@
 
 Newest first. Add a few lines at the top after each change: what was done, what's next, anything blocking.
 
+## 2026-12-10
+
+- **Done (no ticket):** a rejection in review now has a reason. The review app requires one, it is saved as `note` on the review decision, and `export` writes each rejected sample to `rejected.jsonl` (`stage: review`, `reason: rejected_in_review`, `note`). Accepting the sample later removes the record. Older decisions without a note still load.
+- **Done (no ticket):** `judge_unanswerable.v2`. The v1 judge accepted answerable questions given a declining answer because it trusted the gold answer. v2 tells it to search the text first, and its reply shape puts `rationale` before `score` (unanswerable only), so it looks before it scores. Developed on SQuAD questions 101-150, which `make eval` does not score.
+- **`make eval` before and after** (judge `qwen3:4b`, `think: false`; SQuAD, first 100 questions):
+  - unanswerable: 43/100 to 83/100. Answerable questions accepted as unanswerable: 57 to 5 (of 63). Genuine unanswerable questions rejected: 0 to 12 (of 37).
+  - factual (rubric unchanged): 116/125 to 115/125.
+  - overall: 159/225 to 198/225.
+- **Labels changed:** two reasoning samples in `labels-v1.jsonl` went from good to bad (their answers were wrong), so the blind set is now 21 good, 3 bad. With the new labels and v2: 18/24 (factual 4/6, false premise 5/6, reasoning 4/6, unanswerable 5/6); the 7 earlier rejections 4/7. Not comparable with the numbers from the old labels.
+- **Reasoning rubric not changed:** the judge was right about the two relabelled samples.
+- **Done (no ticket):** the judge runs at temperature 0 by default (`temperature` on a model in config; the generator keeps the model default; `temperature: null` opts the judge out). Before this, `qwen3:4b` sampled at 0.6, and factual agreement on the same 6 labelled samples was 6/6, 3/6 and 4/6 in three runs. At temperature 0 the label sets scored identically in three runs.
+- **Fixed:** at temperature 0 one SQuAD request looped until the 5-minute timeout and ended the eval. The Ollama backend now caps a reply at 4096 tokens when the temperature is 0, so a looping reply costs one sample.
+- **`make eval` with `judge_unanswerable.v2` at temperature 0** (current baseline):
+  - Blind labels 20/24: factual 6/6, false premise 4/6, reasoning 4/6, unanswerable 6/6. Earlier rejections 4/7.
+  - SQuAD, first 100 questions: 207/225. Factual 122/125. Unanswerable 85/100: 2 of 63 answerable questions accepted as unanswerable, 13 of 37 genuine unanswerable questions rejected.
+- **Open (from review):** a run directory created before this change resumes with the judge at temperature 0, so a half-judged run can mix temperatures and rubric versions (use `judge --force`). A review rejection record has the sample id and scores but not the question and answer text, like judge rejections. The 4096-token cap also counts a thinking model's reasoning.
+- **Approved:** the `note` field on review decisions and rejected samples, the `temperature` config key, and relabelling the two reasoning samples.
+- **Open:** the judge still rejects about a third of genuine unanswerable questions. The OpenAI-compatible backend has no reply length cap. The SQuAD set was not run twice at temperature 0, so only the label sets are shown to repeat.
+
 ## 2026-12-09
 
 - **Done (#16):** `README.md` (install, quick start with Ollama, config reference, providers and the cost gate, review, export, limits) and `make install-check` (builds the wheel and runs `groundset --help` from it through `uvx`; outside `make check`, needs the network). `tests/test_readme.py` checks that every `groundset` command and flag in the README's bash blocks exists in the CLI. Run by hand on a real Ollama run with gemma4:e2b-it-qat as generator and judge: `groundset run`, then `ingest`, `generate`, `dedup`, `judge`, `export --format csv` (a second `generate` skipped), and `groundset review` served on `127.0.0.1:8501`. The review app was started through the repo's environment, which has the `review` extra, so `pip install ".[review]"` was not run as written. groundset is not on PyPI, so the README installs from a clone.
@@ -12,7 +31,6 @@ Newest first. Add a few lines at the top after each change: what was done, what'
   - SQuAD, first 100 questions (100 good, 125 bad cases): factual 116/125 (rejected 8 good, accepted 1 swapped answer); unanswerable 43/100. All 37 genuine unanswerable questions were accepted, and 57 of the 63 answerable questions given a declining answer were accepted too.
 - **What it shows:** with this judge the unanswerable rubric barely tells a real unanswerable question from an answerable one given a declining answer. The reasoning rubric rejects about half of the labelled-good reasoning samples. The factual rubric holds up on SQuAD. The blind set has only 1 bad label, so its per-type rows say little about what the judge lets through; the built SQuAD negatives are the stronger test for that.
 - **Open (#15):** these are the first numbers, from one run with one judge model, with no before/after comparison yet. Decline text, file names and the default question count are fixed in code. The eval rebuilds `Sample` and `Chunk` records with placeholder generator and prompt names.
-- **Next:** decide whether to tighten the unanswerable and reasoning rubrics, using `make eval` before and after.
 
 ## 2026-12-05
 

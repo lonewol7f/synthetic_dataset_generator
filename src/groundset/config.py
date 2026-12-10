@@ -21,6 +21,8 @@ class ModelConfig(BaseModel):
     api_key_env: str = ""
     # Ollama only: false turns off a thinking model's reasoning; unset keeps the model default.
     think: bool | None = None
+    # Unset keeps the model default, except for the judge, which defaults to 0.
+    temperature: float | None = Field(default=None, ge=0, le=2)
 
     @model_validator(mode="after")
     def _provider_defaults(self) -> "ModelConfig":
@@ -60,6 +62,13 @@ class Config(BaseModel):
     export_formats: list[ExportFormat] = ["jsonl"]
     max_calls: int | None = Field(default=None, gt=0)
     embedding_model: str = "sentence-transformers/all-MiniLM-L6-v2"
+
+    @model_validator(mode="after")
+    def _repeatable_judge(self) -> "Config":
+        """Verdicts should not change between runs; an explicit `temperature: null` opts out."""
+        if "temperature" not in self.judge.model_fields_set:
+            self.judge = self.judge.model_copy(update={"temperature": 0.0})
+        return self
 
     @field_validator("judge_thresholds")
     @classmethod

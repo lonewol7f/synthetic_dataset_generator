@@ -45,7 +45,8 @@ def main(run_dir: Path) -> None:
     st.caption(f"Sample {position + 1} of {len(items)} · {reviewed} reviewed · {run_dir.name}")
     st.subheader(sample.sample_type.replace("_", " ").title())
     if decision:
-        st.info(f"Decision saved: {decision.verdict}")
+        reason = f" ({decision.note})" if decision.note else ""
+        st.info(f"Decision saved: {decision.verdict}{reason}")
 
     st.markdown("#### Question" + (" (edited)" if question != sample.question else ""))
     _show(question)
@@ -69,11 +70,16 @@ def main(run_dir: Path) -> None:
         st.session_state["position"] = min(position + 1, len(items) - 1)
         st.rerun()
 
-    accept, reject = st.columns(2)
-    if accept.button("Accept", key=f"accept-{sample.id}", type="primary"):
+    if st.button("Accept", key=f"accept-{sample.id}", type="primary"):
         decided(ReviewDecision(sample_id=sample.id, verdict="accept"))
-    if reject.button("Reject", key=f"reject-{sample.id}"):
-        decided(ReviewDecision(sample_id=sample.id, verdict="reject"))
+
+    with st.form(f"reject-{sample.id}"):
+        note = st.text_input("Reason for rejecting")
+        if st.form_submit_button("Reject"):
+            if not note.strip():
+                st.error("Say why you are rejecting this sample.")
+            else:
+                decided(ReviewDecision(sample_id=sample.id, verdict="reject", note=note.strip()))
 
     with st.form(f"edit-{sample.id}"):
         new_question = st.text_area("Edit question", value=question)

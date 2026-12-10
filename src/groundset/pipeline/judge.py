@@ -1,7 +1,7 @@
 from collections.abc import Callable
 from importlib import resources
 
-from pydantic import BaseModel, create_model
+from pydantic import BaseModel, Field, create_model
 
 from groundset.config import CRITERIA_BY_TYPE, Config
 from groundset.models.client import InvalidOutput, ModelClient
@@ -18,14 +18,25 @@ RUBRIC_VERSIONS: dict[str, str] = {
     "factual": "judge_factual.v1",
     "reasoning": "judge_reasoning.v1",
     "false_premise": "judge_false_premise.v1",
-    "unanswerable": "judge_unanswerable.v1",
+    "unanswerable": "judge_unanswerable.v2",
 }
+
+
+# These rubrics need the judge to look before it scores. Models fill the reply in field order, so
+# the rationale comes first in their reply shape.
+RATIONALE_FIRST = {"unanswerable"}
+
+
+class _ReasonedScore(BaseModel):
+    rationale: str
+    score: int = Field(ge=1, le=5)
 
 
 def _verdict_model(sample_type: str) -> type[BaseModel]:
     """The reply shape for a type: one scored criterion per name in its rubric."""
-    fields: dict[str, tuple[type[CriterionScore], object]] = {
-        name: (CriterionScore, ...) for name in CRITERIA_BY_TYPE[sample_type]
+    shape = _ReasonedScore if sample_type in RATIONALE_FIRST else CriterionScore
+    fields: dict[str, tuple[type[BaseModel], object]] = {
+        name: (shape, ...) for name in CRITERIA_BY_TYPE[sample_type]
     }
     return create_model(f"Verdict_{sample_type}", **fields)  # type: ignore[call-overload,no-any-return]
 

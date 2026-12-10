@@ -9,8 +9,16 @@ from groundset.models.client import BackendError
 class OpenAICompatBackend:
     """Any endpoint that speaks the OpenAI chat completions API with `json_schema` output."""
 
-    def __init__(self, model: str, host: str, api_key_env: str, timeout: float = 300.0) -> None:
+    def __init__(
+        self,
+        model: str,
+        host: str,
+        api_key_env: str,
+        timeout: float = 300.0,
+        temperature: float | None = None,
+    ) -> None:
         self.model = model
+        self._temperature = temperature
         self._url = f"{host.rstrip('/')}/chat/completions"
         self._api_key_env = api_key_env
         self._timeout = timeout
@@ -22,7 +30,7 @@ class OpenAICompatBackend:
                 f"The environment variable {self._api_key_env} is not set. "
                 f"Export your API key as {self._api_key_env} before running."
             )
-        payload = {
+        payload: dict[str, object] = {
             "model": self.model,
             "messages": [{"role": "user", "content": prompt}],
             "response_format": {
@@ -30,6 +38,8 @@ class OpenAICompatBackend:
                 "json_schema": {"name": "reply", "schema": json_schema},
             },
         }
+        if self._temperature is not None:
+            payload["temperature"] = self._temperature
         request = urllib.request.Request(
             self._url,
             data=json.dumps(payload).encode(),

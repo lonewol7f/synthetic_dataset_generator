@@ -2,7 +2,7 @@ from pathlib import Path
 
 from pydantic import BaseModel, model_validator
 
-from groundset.pipeline.records import Chunk, JudgedSample, Verdict
+from groundset.pipeline.records import Chunk, JudgedSample, RejectedSample, Verdict
 from groundset.pipeline.store import read_jsonl
 
 REVIEWS = "review_decisions.jsonl"
@@ -15,6 +15,7 @@ class ReviewDecision(BaseModel):
     verdict: Verdict
     question: str | None = None
     answer: str | None = None
+    note: str | None = None
 
     @model_validator(mode="after")
     def _edit_needs_new_text(self) -> "ReviewDecision":
@@ -40,8 +41,30 @@ def load_decisions(run_dir: Path) -> dict[str, ReviewDecision]:
 
 
 def save_decision(run_dir: Path, decision: ReviewDecision) -> None:
+    # Checked on save, not on the model, so decisions written before reasons existed still load.
+    if decision.verdict == "reject" and not (decision.note or "").strip():
+        raise ValueError("a rejection needs a reason")
     with (run_dir / REVIEWS).open("a") as handle:
         handle.write(decision.model_dump_json(exclude_none=True) + "\n")
+
+
+def review_rejections(
+    judged: list[JudgedSample], decisions: dict[str, ReviewDecision]
+) -> list[RejectedSample]:
+    """A rejected sample record for every sample whose latest decision is reject."""
+    return [
+        RejectedSample(
+            stage="review",
+            reason="rejected_in_review",
+            chunk_id=sample.chunk_id,
+            sample_type=sample.sample_type,
+            sample_id=sample.id,
+            scores=sample.scores,
+            note=decision.note,
+        )
+        for sample in judged
+        if (decision := decisions.get(sample.id)) and decision.verdict == "reject"
+    ]
 
 
 def review_items(run_dir: Path, judged_file: str, chunks_file: str) -> list[ReviewItem]:

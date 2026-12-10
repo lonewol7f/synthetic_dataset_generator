@@ -2,7 +2,7 @@
 
 `make eval` judges these frozen cases and reports how often the judge's verdict matches the label.
 
-- `labels-v1.jsonl`: 24 samples labelled good or bad by hand, blind (the judge's scores were not shown). Two random samples per source document and sample type from one real run. The text of each chunk is kept with its label.
+- `labels-v1.jsonl`: 24 samples labelled good or bad by hand, blind (the judge's scores were not shown). Two random samples per source document and sample type from one real run. The text of each chunk is kept with its label. Two reasoning samples were changed from good to bad on 2026-12-10, after the judge's rationales showed their answers were wrong, so those two labels are not blind. The reason is in each row's `note`.
 - `labels-rejects-v1.jsonl`: the 7 samples the judge rejected in that run, labelled by hand afterwards. Not blind: the judge's verdict was known when labelling.
 - `squad-slice-v1.json`: 150 questions from 15 articles of the SQuAD 2.0 dev set (100 answerable, 50 unanswerable, at most 10 per article). `make eval` uses the first 100 by default. Bad cases are built from it: an answerable question with another question's answer, and an answerable question given a declining answer.
 

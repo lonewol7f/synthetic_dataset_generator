@@ -11,7 +11,7 @@ from groundset.pipeline.export import OUTPUTS, to_exported, write_export
 from groundset.pipeline.generate import generate_samples
 from groundset.pipeline.judge import judge_samples
 from groundset.pipeline.records import Chunk, JudgedSample, Sample
-from groundset.pipeline.review import REVIEWS, load_decisions
+from groundset.pipeline.review import REVIEWS, load_decisions, review_rejections
 from groundset.pipeline.seeds import load_seeds
 from groundset.pipeline.store import Progress, read_jsonl, replace_rejected, write_jsonl
 
@@ -100,6 +100,7 @@ def judge(config: Config, client: ModelClient, run_dir: Path, *, force: bool = F
     progress = Progress(run_dir, "judge", run_dir / DEDUPED, force=force)
     judged, rejected = judge_samples(samples, chunks, client, config, progress.done, progress.add)
     replace_rejected(run_dir, "judge", rejected)
+    replace_rejected(run_dir, "review", [])  # about the old verdicts; export writes them again
     write_jsonl(run_dir / JUDGED, judged)
     progress.finish()
     return True
@@ -116,5 +117,6 @@ def export(
     chunks = read_jsonl(run_dir / CHUNKS, Chunk)
     judged = read_jsonl(run_dir / JUDGED, JudgedSample)
     decisions = load_decisions(run_dir)
+    replace_rejected(run_dir, "review", review_rejections(judged, decisions))
     write_export(to_exported(judged, chunks, decisions), run_dir / EXPORT_DIR, formats)
     return True

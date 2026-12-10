@@ -4,6 +4,7 @@ Newest first. Add a few lines at the top after each change: what was done, what'
 
 ## 2026-12-10
 
+- **Done (#24, SEC-04 part 1):** prompts and rubrics are filled in one pass, so `{answer}` and the like inside a document, sample or seed example are never expanded. All 48 prompts rendered from the fixtures are byte-for-byte unchanged, so no version bump or `make eval`. Fencing the untrusted text is #25.
 - **Done (#23, SEC-05):** the review app shows everything read from the run directory as plain text. The scores table is now one block per criterion with its rationale. First UI tests (`tests/review/`, Streamlit `AppTest`), so the app is no longer excluded from coverage.
 - **Done (#22, SEC-03):** the review app accepts only the Host names `localhost`, `127.0.0.1` and `::1`, sets CORS and XSRF protection explicitly, and runs inside the run directory, so the caller's `.streamlit/` does not apply. A run directory with its own `.streamlit/` is refused, and `python -P` stops Python files there from being imported. Checked by hand on a stub-built run: the page opens, a `Host: evil.example:8501` websocket gets 403, and a planted `streamlit.py` does not run.
 - **Done (#21, SEC-07):** neither backend follows redirects, so the API key goes only to the configured host. A 3xx reply raises `BackendError` with the configured URL and the target.

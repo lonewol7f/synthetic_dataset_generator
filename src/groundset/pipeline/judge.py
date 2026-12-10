@@ -1,5 +1,4 @@
 from collections.abc import Callable
-from importlib import resources
 
 from pydantic import BaseModel, Field, create_model
 
@@ -13,6 +12,7 @@ from groundset.pipeline.records import (
     RejectedSample,
     Sample,
 )
+from groundset.prompts import fill
 
 RUBRIC_VERSIONS: dict[str, str] = {
     "factual": "judge_factual.v1",
@@ -42,14 +42,11 @@ def _verdict_model(sample_type: str) -> type[BaseModel]:
 
 
 def _prompt(sample: Sample, chunk: Chunk) -> str:
-    template = resources.files("groundset.prompts").joinpath(
-        f"{RUBRIC_VERSIONS[sample.sample_type]}.md"
-    )
-    return (
-        template.read_text()
-        .replace("{chunk}", chunk.text)
-        .replace("{question}", sample.question)
-        .replace("{answer}", sample.answer)
+    return fill(
+        RUBRIC_VERSIONS[sample.sample_type],
+        chunk=chunk.text,
+        question=sample.question,
+        answer=sample.answer,
     )
 
 

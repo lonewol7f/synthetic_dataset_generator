@@ -1,6 +1,5 @@
 import math
 from collections.abc import Callable
-from importlib import resources
 
 from pydantic import BaseModel
 
@@ -8,6 +7,7 @@ from groundset.config import Config, GeneratedType
 from groundset.models.client import InvalidOutput, ModelClient
 from groundset.pipeline.records import Chunk, ProgressUnit, RejectedSample, Sample
 from groundset.pipeline.seeds import Seed
+from groundset.prompts import fill
 
 PROMPT_VERSIONS: dict[GeneratedType, str] = {
     "factual": "factual.v1",
@@ -36,15 +36,12 @@ def _prompt_version(sample_type: GeneratedType, seeds: list[Seed]) -> str:
 
 
 def _prompt(sample_type: GeneratedType, chunk: Chunk, count: int, seeds: list[Seed]) -> str:
-    prompts = resources.files("groundset.prompts")
-    template = prompts.joinpath(f"{PROMPT_VERSIONS[sample_type]}.md").read_text()
-    prompt = template.replace("{n}", str(count)).replace("{chunk}", chunk.text)
+    prompt = fill(PROMPT_VERSIONS[sample_type], n=str(count), chunk=chunk.text)
     same_type = [seed for seed in seeds if seed.sample_type == sample_type]
     if not same_type:
         return prompt
     lines = "\n".join(f"- Question: {seed.question}\n  Answer: {seed.answer}" for seed in same_type)
-    examples = prompts.joinpath(f"{EXAMPLES_VERSION}.md").read_text()
-    return prompt + examples.replace("{examples}", lines)
+    return prompt + fill(EXAMPLES_VERSION, examples=lines)
 
 
 def plan(config: Config, chunk_count: int) -> dict[GeneratedType, list[int]]:

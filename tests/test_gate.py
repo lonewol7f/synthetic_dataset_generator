@@ -4,6 +4,9 @@ import pytest
 from typer.testing import CliRunner, Result
 
 from groundset.cli import app
+from groundset.config import load_config
+from groundset.pipeline import stages
+from groundset.pipeline.estimate import estimate
 from tests.models.fake_server import serve
 
 DOCS = Path(__file__).parent / "fixtures" / "docs"
@@ -232,3 +235,73 @@ def test_a_newline_in_the_config_cannot_add_a_line_to_an_error(tmp_path: Path) -
 
     assert "FAKE LINE" in result.output
     assert not any(line.startswith("FAKE LINE") for line in result.output.splitlines())
+
+
+REMOTE_OLLAMA = "https://ollama.example.invalid"
+
+
+def test_an_ollama_model_on_another_computer_is_in_the_estimate_as_remote(tmp_path: Path) -> None:
+    path = tmp_path / "config.yaml"
+    path.write_text(
+        "generator: {provider: ollama, model: g}\n"
+        f"judge: {{provider: ollama, model: j, host: '{REMOTE_OLLAMA}'}}\n"
+    )
+    config = load_config(path)
+    stages.ingest(config, [DOCS / "tea.md"], tmp_path / "run")
+
+    plan = estimate(config, tmp_path / "run", {"judge"})
+
+    assert [gated.role for gated in plan.remote] == ["judge"]
+
+
+@pytest.mark.parametrize("role", ["generator", "judge"])
+@pytest.mark.parametrize("extra", [[], ["--yes"]])
+def test_a_remote_ollama_model_is_asked_about_before_any_call(
+    tmp_path: Path, role: str, extra: list[str]
+) -> None:
+    other = "judge" if role == "generator" else "generator"
+    config = (
+        f"{role}: {{provider: ollama, model: far, host: '{REMOTE_OLLAMA}'}}\n"
+        f"{other}: {{provider: ollama, model: near, host: 'http://localhost:1'}}\n"
+    )
+
+    result = invoke(tmp_path, config, *extra, user_input="n\n")
+
+    assert f"{role}: far at {REMOTE_OLLAMA}" in result.output
+    assert "model calls" in result.output and "tokens" in result.output
+    assert "No model calls were made." in result.output
+    assert not (tmp_path / "run" / "generated.jsonl").exists()
+
+
+@pytest.mark.parametrize("host", ["http://localhost:1", "http://127.0.0.1:1", "http://[::1]:1"])
+def test_ollama_on_this_computer_is_not_gated(tmp_path: Path, host: str) -> None:
+    model = f"{{provider: ollama, model: m, host: '{host}'}}"
+
+    result = invoke(tmp_path, f"generator: {model}\njudge: {model}\n")
+
+    assert "model calls" not in result.output
+    assert "ollama serve" in result.output
+
+
+def test_the_whole_loopback_range_counts_as_this_computer(tmp_path: Path) -> None:
+    path = tmp_path / "config.yaml"
+    path.write_text(
+        "generator: {provider: ollama, model: g}\n"
+        "judge: {provider: ollama, model: j, host: 'http://127.0.0.2:11434'}\n"
+    )
+    config = load_config(path)
+    stages.ingest(config, [DOCS / "tea.md"], tmp_path / "run")
+
+    assert estimate(config, tmp_path / "run", {"generate", "judge"}).remote == []
+
+
+def test_a_host_with_a_tab_in_it_is_not_taken_for_this_computer(tmp_path: Path) -> None:
+    path = tmp_path / "config.yaml"
+    path.write_text(
+        "generator: {provider: ollama, model: g}\n"
+        'judge: {provider: ollama, model: j, host: "http://local\\thost:11434"}\n'
+    )
+    config = load_config(path)
+    stages.ingest(config, [DOCS / "tea.md"], tmp_path / "run")
+
+    assert [g.role for g in estimate(config, tmp_path / "run", {"judge"}).remote] == ["judge"]

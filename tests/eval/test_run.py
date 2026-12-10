@@ -1,6 +1,7 @@
 import json
 from pathlib import Path
 
+import pytest
 from typer.testing import CliRunner
 
 from groundset.eval.cli import app
@@ -90,3 +91,43 @@ def test_max_calls_stops_the_eval_with_a_message(tmp_path: Path) -> None:
 
     assert "max_calls" in output
     assert output.endswith("exit=1")
+
+
+REMOTE_OLLAMA = "https://ollama.example.invalid"
+
+
+def test_a_remote_ollama_judge_is_asked_about_even_with_yes(tmp_path: Path) -> None:
+    output = invoke(tmp_path, REMOTE_OLLAMA, "--yes", answer="n\n")
+
+    assert f"judge: small at {REMOTE_OLLAMA}" in output
+    assert "about 3 judge calls" in output
+    assert "No model calls were made." in output
+    assert "exit=1" in output
+
+
+def test_trust_config_with_yes_lets_the_eval_call_a_remote_judge(tmp_path: Path) -> None:
+    output = invoke(tmp_path, REMOTE_OLLAMA, "--yes", "--trust-config")
+
+    assert "No model calls were made." not in output
+    assert "Cannot reach Ollama" in output
+
+
+def test_yes_does_not_send_a_custom_key_variable_from_the_eval(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("OTHER_SECRET", "canary")
+    with serve({"choices": []}) as server:
+        config = tmp_path / "config.yaml"
+        host = f"http://127.0.0.1:{server.server_port}"
+        config.write_text(
+            "generator: {provider: ollama, model: gen}\n"
+            f"judge: {{provider: openai, model: small, host: '{host}', "
+            "api_key_env: OTHER_SECRET}\n"
+        )
+        args = ["--config", str(config), "--data", str(eval_dir(tmp_path)), "--squad-limit", "0"]
+
+        result = CliRunner().invoke(app, [*args, "--yes"], input="")
+        calls = len(server.requests)
+
+    assert calls == 0
+    assert "key from $OTHER_SECRET" in result.output

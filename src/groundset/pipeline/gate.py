@@ -35,7 +35,7 @@ def is_loopback(host: str) -> bool:
         parts = urlsplit(host)
         name = parts.hostname or ""
         # urllib and urlsplit disagree on where such an address points, so do not trust it.
-        if any(char in parts.netloc for char in "@\\%"):
+        if not host.isprintable() or any(char in parts.netloc for char in "@\\%"):
             return False
         return name == "localhost" or ipaddress.ip_address(name).is_loopback
     except ValueError:
@@ -43,8 +43,15 @@ def is_loopback(host: str) -> bool:
 
 
 def gated_models(models: list[tuple[str, ModelConfig]]) -> list[GatedModel]:
-    """The (role, model) pairs to ask about: every provider that is not Ollama."""
-    return [GatedModel(role=role, model=m) for role, m in models if m.provider != "ollama"]
+    """The (role, model) pairs to ask about.
+
+    Any provider but Ollama may cost money, and any host but this computer receives your text.
+    """
+    return [
+        GatedModel(role=role, model=m)
+        for role, m in models
+        if m.provider != "ollama" or not is_loopback(m.host)
+    ]
 
 
 def may_skip_question(gated: list[GatedModel], *, yes: bool, trust_config: bool) -> bool:

@@ -72,13 +72,15 @@ Stages that already finished are skipped. `--force` on a stage command reruns th
 
 `provider: openai` works with any OpenAI-compatible host, such as OpenAI itself or a hosted open model. Set `host` and put the key in the environment variable named by `api_key_env` (default `OPENAI_API_KEY`); never put the key in the config.
 
-Before the first call to a non-Ollama provider, `run`, `generate` and `judge` print the estimated calls and tokens, the host that will receive your document text and the name of the variable that supplies the key, and ask to continue. The estimate is rough, and the gate lives in the command line only: calling `groundset.run` from Python sends text without asking.
+Before the first call to a non-Ollama provider, or to any model on another computer (a `host` that is not `localhost`, `127.0.0.0/8` or `::1`), `run`, `generate` and `judge` print the estimated calls and tokens, the host that will receive your document text and the name of the variable that supplies the key, and ask to continue. The estimate is rough, and the gate lives in the command line only: calling `groundset.run` from Python sends text without asking.
 
 `--yes` skips the question when every such model uses the default key variable and the default host or one on this computer. A custom host or `api_key_env` is asked about even with `--yes`, so check both in a config you did not write. Once you have, `--yes --trust-config` skips the question:
 
 ```bash
 groundset run docs/ --yes --trust-config
 ```
+
+An Ollama server on another computer is never a default host, so it needs both flags too. `python -m groundset.eval` follows the same rules.
 
 ## Review
 

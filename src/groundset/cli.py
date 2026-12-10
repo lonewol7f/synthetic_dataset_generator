@@ -14,11 +14,11 @@ from groundset.pipeline import stages
 from groundset.pipeline.chunk import EmptyPageError
 from groundset.pipeline.estimate import estimate
 from groundset.pipeline.export import MissingExtraError
-from groundset.pipeline.gate import may_skip_question
 from groundset.pipeline.runner import NoSourcesError, find_sources, new_run_dir, run
 from groundset.pipeline.seeds import SeedError
 from groundset.pipeline.stages import JUDGED, MissingInputError, require
 from groundset.review.launch import PORT, launch
+from groundset.terminal.confirm import ask_before_sending
 
 app = typer.Typer(
     name="groundset",
@@ -74,20 +74,7 @@ def _gate(
         return
     typer.echo(f"This run makes up to about {plan.calls} model calls and ~{plan.tokens} tokens")
     typer.echo("(a rough estimate; retries are not counted). Text from your documents is sent to:")
-    for gated in plan.remote:
-        typer.echo(f"  {gated.describe()}")
-    if may_skip_question(plan.remote, yes=yes, trust_config=trust_config):
-        return
-    if yes:
-        typer.echo("--yes does not cover a custom host or key variable. If you have checked")
-        typer.echo("them, add --trust-config.")
-    try:
-        confirmed = typer.confirm("Continue?")
-    except typer.Abort:
-        confirmed = False
-    if not confirmed:
-        typer.echo("No model calls were made.")
-        raise typer.Exit(1)
+    ask_before_sending(plan.remote, yes=yes, trust_config=trust_config)
 
 
 def _export_formats(names: list[str] | None) -> list[ExportFormat] | None:

@@ -50,6 +50,12 @@ def _is_current(run_dir: Path, output: str | Path, *inputs: str | Path) -> bool:
     return all((run_dir / name).stat().st_mtime_ns <= target.stat().st_mtime_ns for name in inputs)
 
 
+def _reviewed_since(run_dir: Path, output: Path) -> bool:
+    """A tie counts as newer: Linux file times are coarse, and exporting again costs no calls."""
+    reviews = run_dir / REVIEWS
+    return reviews.exists() and reviews.stat().st_mtime_ns >= (run_dir / output).stat().st_mtime_ns
+
+
 # Each stage returns True when it ran and False when it skipped because its output exists.
 
 
@@ -110,8 +116,11 @@ def export(
     run_dir: Path, formats: Sequence[ExportFormat] = ("jsonl",), *, force: bool = False
 ) -> bool:
     outputs = [EXPORT_DIR / OUTPUTS[name] for name in dict.fromkeys(["jsonl", *formats])]
-    inputs = [JUDGED, *([REVIEWS] if (run_dir / REVIEWS).exists() else [])]
-    if all(_is_current(run_dir, output, *inputs) for output in outputs) and not force:
+    current = all(
+        _is_current(run_dir, output, JUDGED) and not _reviewed_since(run_dir, output)
+        for output in outputs
+    )
+    if current and not force:
         return False
     require(run_dir, JUDGED, "judge")
     chunks = read_jsonl(run_dir / CHUNKS, Chunk)

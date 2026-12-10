@@ -1,4 +1,5 @@
 import json
+import os
 from pathlib import Path
 
 import pytest
@@ -164,6 +165,22 @@ def test_accepting_a_sample_after_rejecting_it_removes_the_rejected_record(
 
     assert rejected_in_review(run_dir) == []
     assert len(exported(run_dir)) == 3
+
+
+def test_a_decision_saved_in_the_same_clock_tick_as_an_export_is_still_applied(
+    kettle: Path, tmp_path: Path
+) -> None:
+    run_dir = tmp_path / "run-1"
+    ids = finished_run(kettle, run_dir)
+    export_again(kettle, run_dir)
+    decide(run_dir, {"sample_id": ids[0], "verdict": "reject", "note": "wrong"})
+    # Linux file times are coarse enough for the two files to tie.
+    exported_at = (run_dir / "export" / "benchmark.jsonl").stat().st_mtime_ns
+    os.utime(run_dir / "review_decisions.jsonl", ns=(exported_at, exported_at))
+
+    export_again(kettle, run_dir)
+
+    assert len(rejected_in_review(run_dir)) == 1
 
 
 def test_saving_a_rejection_without_a_reason_is_refused(tmp_path: Path) -> None:

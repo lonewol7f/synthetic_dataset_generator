@@ -22,6 +22,9 @@ OUTPUTS: dict[ExportFormat, str] = {
     "hf": "benchmark_hf",
 }
 
+# A spreadsheet runs a cell that starts with one of these as a formula.
+FORMULA_STARTS = ("=", "+", "-", "@", "\t", "\r")
+
 
 class MissingExtraError(Exception):
     """An export format needs an optional dependency that is not installed."""
@@ -99,12 +102,18 @@ def write_export(
         _write_hf(out_dir / OUTPUTS["hf"], rows)
 
 
+def _escape_formula(cell: str) -> str:
+    return f"'{cell}" if cell.startswith(FORMULA_STARTS) else cell
+
+
 def _write_csv(path: Path, rows: list[dict[str, str]]) -> None:
     fields = [*ExportedSample.model_fields.keys()]
     with path.open("w", newline="") as handle:
         writer = csv.DictWriter(handle, fieldnames=fields)
         writer.writeheader()
-        writer.writerows(rows)
+        writer.writerows(
+            {name: _escape_formula(cell) for name, cell in row.items()} for row in rows
+        )
 
 
 def _write_parquet(path: Path, rows: list[dict[str, str]]) -> None:

@@ -95,7 +95,7 @@ Opens a local app (`http://localhost:8501`, reachable only from this computer un
 
 ## Export
 
-`groundset export` writes accepted samples as JSONL, CSV, Parquet (extra `parquet`) or a Hugging Face `datasets` folder (extra `hf`, saved locally, nothing is pushed). Each sample carries its source document, chunk id and `meta` with the generator and judge models, prompt and rubric versions, the judge's scores and rationales, and the review decision. In CSV, Parquet and the Hugging Face folder, `meta` is one JSON string column.
+`groundset export` writes accepted samples as JSONL, CSV, Parquet (extra `parquet`) or a Hugging Face `datasets` folder (extra `hf`, saved locally, nothing is pushed). Each sample carries its source document, chunk id and `meta` with the generator and judge models, prompt and rubric versions, the judge's scores and rationales, and the review decision. In CSV, Parquet and the Hugging Face folder, `meta` is one JSON string column. In CSV only, a cell that starts with `=`, `+`, `-`, `@`, a tab or a carriage return gets a leading `'`, so a spreadsheet shows it as text instead of running it as a formula.
 
 ## Limits
 

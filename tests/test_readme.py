@@ -1,6 +1,7 @@
 import re
 from pathlib import Path
 
+import click
 from typer.testing import CliRunner
 
 from groundset.cli import app
@@ -25,8 +26,10 @@ def test_every_command_and_flag_in_the_readme_exists_in_the_cli() -> None:
         command = words[1]
         result = runner.invoke(app, [command, "--help"])
         assert result.exit_code == 0, f"README uses a command that does not exist: {command}"
+        # CI forces colour, and the colour codes land in the middle of flag names.
+        help_text = click.unstyle(result.output)
         for flag in (w for w in words if w.startswith("--")):
-            assert flag in result.output, f"README uses {flag}, which `groundset {command}` lacks"
+            assert flag in help_text, f"README uses {flag}, which `groundset {command}` lacks"
 
 
 def test_the_readme_installs_the_locked_dependency_versions() -> None:

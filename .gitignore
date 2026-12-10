@@ -8,5 +8,9 @@ dist/
 runs/
 data/
 .env
+.env.*
+*.pem
+*.key
+.streamlit/secrets.toml
 NOTES.local.md
 scratch/

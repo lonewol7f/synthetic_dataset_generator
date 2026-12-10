@@ -1,5 +1,7 @@
+import os
 from collections import defaultdict
 from functools import cache
+from pathlib import Path
 
 import numpy as np
 from fastembed import TextEmbedding
@@ -8,9 +10,16 @@ from groundset.pipeline.records import RejectedSample, Sample
 from groundset.pipeline.seeds import Seed
 
 
+def _cache_dir() -> Path:
+    """The user's own cache: fastembed defaults to the temp folder, which others can write to."""
+    xdg = Path(os.environ.get("XDG_CACHE_HOME", ""))
+    base = xdg if xdg.is_absolute() else Path.home() / ".cache"
+    return base / "groundset"
+
+
 @cache
 def _embedder(model_name: str) -> TextEmbedding:
-    return TextEmbedding(model_name)
+    return TextEmbedding(model_name, cache_dir=str(_cache_dir()))
 
 
 def dedup(

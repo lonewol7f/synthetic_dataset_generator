@@ -6,19 +6,23 @@ Pipeline: ingest, chunk, generate, validate, dedup, judge, review, export. No fi
 
 ## Install
 
-Python 3.11 or newer. From a clone of this repository:
+Python 3.11 or newer and [uv](https://docs.astral.sh/uv/). From a clone of this repository:
 
 ```bash
-pip install .
+uv sync --frozen --no-dev
 ```
-
-or run it without installing, with [uv](https://docs.astral.sh/uv/):
 
 ```bash
-uvx --from . groundset --help
+source .venv/bin/activate
 ```
 
-Optional extras, added the same way (`pip install ".[review]"`): `review` (the review app), `parquet` and `hf` (those export formats). groundset is not on PyPI yet.
+This installs the exact dependency versions in `uv.lock`, checked against their hashes. groundset is not on PyPI yet.
+
+Optional extras: `review` (the review app), `parquet` and `hf` (those export formats). Name every one you want in the same command, because `uv sync` removes the ones you leave out:
+
+```bash
+uv sync --frozen --no-dev --extra review --extra parquet
+```
 
 ## Quick start with Ollama
 
@@ -66,7 +70,7 @@ Stages that already finished are skipped. `--force` on a stage command reruns th
 | `seed_file` | JSONL of seed examples (`question`, `answer`, `sample_type`). They set the style, are never grounding text, and generated samples that duplicate one are dropped. |
 | `export_formats` | `jsonl` (always written), `csv`, `parquet`, `hf`. |
 | `max_calls` | Hard cap on model calls per command. |
-| `embedding_model` | Local embedding model for dedup (runs on CPU). |
+| `embedding_model` | Local embedding model for dedup (runs on CPU). It is downloaded once into `~/.cache/groundset`, or `$XDG_CACHE_HOME/groundset`. |
 
 ## Providers and the cost gate
 
@@ -86,8 +90,9 @@ An Ollama server on another computer is never a default host, so it needs both f
 
 ## Review
 
+Needs the `review` extra (see Install).
+
 ```bash
-pip install ".[review]"
 groundset review runs/RUN
 ```
 
@@ -103,4 +108,4 @@ English only: prompts and rubrics are English, and the default dedup embedding m
 
 ## Development
 
-`uv sync --all-extras`, then `make check`. See `docs/PROCESS.md`.
+`uv sync --frozen --all-extras`, then `make check`. See `docs/PROCESS.md`.

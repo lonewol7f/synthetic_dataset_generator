@@ -27,3 +27,12 @@ def test_every_command_and_flag_in_the_readme_exists_in_the_cli() -> None:
         assert result.exit_code == 0, f"README uses a command that does not exist: {command}"
         for flag in (w for w in words if w.startswith("--")):
             assert flag in result.output, f"README uses {flag}, which `groundset {command}` lacks"
+
+
+def test_the_readme_installs_the_locked_dependency_versions() -> None:
+    text = README.read_text()
+
+    assert "uv sync --frozen" in text
+    # These resolve the newest versions instead of the ones in uv.lock.
+    assert "pip install" not in text
+    assert "uvx --from" not in text

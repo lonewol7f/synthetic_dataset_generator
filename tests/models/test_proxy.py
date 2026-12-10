@@ -4,20 +4,10 @@ from collections.abc import Callable
 import pytest
 
 from groundset.models.client import Backend
-from groundset.models.ollama import OllamaBackend
-from groundset.models.openai import OpenAICompatBackend
-from tests.models.fake_server import serve
+from tests.models.fake_server import ollama, openai, serve
 
 OLLAMA_REPLY: dict[str, object] = {"message": {"content": "from the model"}}
 OPENAI_REPLY: dict[str, object] = {"choices": [{"message": {"content": "from the model"}}]}
-
-
-def ollama(host: str) -> Backend:
-    return OllamaBackend(model="m", host=host)
-
-
-def openai(host: str) -> Backend:
-    return OpenAICompatBackend(model="m", host=host, api_key_env="TEST_KEY")
 
 
 def use_proxy(monkeypatch: pytest.MonkeyPatch, port: int) -> None:

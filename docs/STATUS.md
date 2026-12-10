@@ -4,6 +4,7 @@ Newest first. Add a few lines at the top after each change: what was done, what'
 
 ## 2026-12-10
 
+- **Done (#21, SEC-07):** neither backend follows redirects, so the API key goes only to the configured host. A 3xx reply raises `BackendError` with the configured URL and the target.
 - **Done (#20, SEC-08):** a model `host` must use `https`, or `http` for a loopback address. Configs with a remote `http://` host, including old run directory snapshots, no longer load.
 - **Done (#19, SEC-02):** the gate also covers any model whose host is not loopback, so a remote Ollama server is asked about, and `--yes` alone does not cover it. `python -m groundset.eval` uses the same rule and gains `--trust-config`.
 - **Fixed (no ticket, from review of #19):** with `HTTP_PROXY` set, text and the API key for a loopback model went through the proxy without the gate. Requests to a loopback host now ignore proxy settings (`models/transport.py`); other hosts still use them. #21 can add its redirect handling to the same function.

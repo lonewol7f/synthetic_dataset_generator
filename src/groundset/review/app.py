@@ -2,6 +2,9 @@
 
 Started by `groundset review RUN_DIR`; all reading and writing goes through
 `groundset.pipeline.review`.
+
+Anything read from the run directory goes through `st.text` or `st.code`: most other widgets
+render Markdown, and an image link there would make the browser call an outside host.
 """
 
 import sys
@@ -25,7 +28,8 @@ def main(run_dir: Path) -> None:
     try:
         items = review_items(run_dir, JUDGED, CHUNKS)
     except (OSError, KeyError, ValueError) as err:
-        st.error(f"Cannot read the run in {run_dir}: {err!r}")
+        st.error("Cannot read this run.")
+        _show(f"{run_dir}\n{err!r}")
         return
     if not items:
         st.info("No judged samples to review.")
@@ -42,11 +46,13 @@ def main(run_dir: Path) -> None:
     question = (decision.question if decision else None) or sample.question
     answer = (decision.answer if decision else None) or sample.answer
 
-    st.caption(f"Sample {position + 1} of {len(items)} · {reviewed} reviewed · {run_dir.name}")
+    st.text(f"Sample {position + 1} of {len(items)} · {reviewed} reviewed · {run_dir.name}")
     st.subheader(sample.sample_type.replace("_", " ").title())
     if decision:
-        reason = f" ({decision.note})" if decision.note else ""
-        st.info(f"Decision saved: {decision.verdict}{reason}")
+        with st.container(border=True):
+            st.info(f"Decision saved: {decision.verdict}")
+            if decision.note:
+                _show(f"Reason: {decision.note}")
 
     st.markdown("#### Question" + (" (edited)" if question != sample.question else ""))
     _show(question)
@@ -54,16 +60,16 @@ def main(run_dir: Path) -> None:
     _show(answer)
 
     with st.expander("Source chunk", expanded=True):
-        st.caption(f"{item.chunk.source_document} · chunk {item.chunk.position}")
+        st.text(f"{item.chunk.source_document} · chunk {item.chunk.position}")
         _show(item.chunk.text, height=240)
 
-    st.table(
-        {
-            "Criterion": list(sample.scores),
-            "Score (1-5)": [s.score for s in sample.scores.values()],
-            "Rationale": [s.rationale for s in sample.scores.values()],
-        }
-    )
+    st.markdown("#### Judge scores")
+    if not sample.scores:
+        st.text("No judge scores for this sample.")
+    for criterion, criterion_score in sample.scores.items():
+        with st.container(border=True):
+            st.text(f"{criterion}: {criterion_score.score}/5")
+            _show(criterion_score.rationale)
 
     def decided(new: ReviewDecision) -> None:
         save_decision(run_dir, new)
@@ -108,5 +114,6 @@ def main(run_dir: Path) -> None:
         st.rerun()
 
 
-if len(sys.argv) > 1:
+# Streamlit runs this file as __main__; a test imports it and calls main itself.
+if __name__ == "__main__" and len(sys.argv) > 1:
     main(Path(sys.argv[1]))

@@ -3,8 +3,9 @@ from typing import Literal
 
 from pydantic import BaseModel
 
-from groundset.config import Config, ModelConfig
+from groundset.config import Config
 from groundset.pipeline import stages
+from groundset.pipeline.gate import GatedModel, gated_models
 from groundset.pipeline.generate import plan
 from groundset.pipeline.records import Chunk
 from groundset.pipeline.store import read_jsonl
@@ -18,7 +19,7 @@ TOKENS_PER_SAMPLE = 60
 class Estimate(BaseModel):
     calls: int
     tokens: int
-    remote: list[tuple[str, ModelConfig]]  # (role, model) for every non-Ollama model in use
+    remote: list[GatedModel]
 
 
 def estimate(config: Config, run_dir: Path, which: set[Literal["generate", "judge"]]) -> Estimate:
@@ -40,6 +41,4 @@ def estimate(config: Config, run_dir: Path, which: set[Literal["generate", "judg
             tokens += int(words_per_chunk * TOKENS_PER_WORD) * judged
     used = [("generator", config.generator)] if "generate" in which else []
     used += [("judge", config.judge)] if "judge" in which else []
-    return Estimate(
-        calls=calls, tokens=tokens, remote=[(r, m) for r, m in used if m.provider != "ollama"]
-    )
+    return Estimate(calls=calls, tokens=tokens, remote=gated_models(used))

@@ -9,10 +9,12 @@ from groundset.config import Config, ConfigError, ExportFormat, load_config
 from groundset.models.budget import CallBudget, MaxCallsReached
 from groundset.models.client import BackendError
 from groundset.models.factory import build_client
+from groundset.models.printable import printable
 from groundset.pipeline import stages
 from groundset.pipeline.chunk import EmptyPageError
 from groundset.pipeline.estimate import estimate
 from groundset.pipeline.export import MissingExtraError
+from groundset.pipeline.gate import may_skip_question
 from groundset.pipeline.runner import NoSourcesError, find_sources, new_run_dir, run
 from groundset.pipeline.seeds import SeedError
 from groundset.pipeline.stages import JUDGED, MissingInputError, require
@@ -28,6 +30,13 @@ RunDirArg = Annotated[Path, typer.Argument(help="Run directory.")]
 ForceOpt = Annotated[bool, typer.Option("--force", help="Rerun even if the output exists.")]
 ConfigOpt = Annotated[Path, typer.Option(help="YAML config file.")]
 YesOpt = Annotated[bool, typer.Option("--yes", help="Skip the cost and privacy confirmation.")]
+TrustOpt = Annotated[
+    bool,
+    typer.Option(
+        "--trust-config",
+        help="With --yes, also skip it for a custom host or key variable you have checked.",
+    ),
+]
 
 
 @contextmanager
@@ -44,24 +53,34 @@ def _friendly_errors() -> Iterator[None]:
         MaxCallsReached,
         MissingExtraError,
     ) as err:
-        typer.echo(str(err), err=True)
+        # Only these two are laid out over several lines; a newline elsewhere came from outside.
+        multiline = isinstance(err, ConfigError | SeedError)
+        typer.echo(printable(str(err), keep_newlines=multiline), err=True)
         raise typer.Exit(1) from err
 
 
 def _gate(
-    config: Config, run_dir: Path, used: set[Literal["generate", "judge"]], *, yes: bool
+    config: Config,
+    run_dir: Path,
+    used: set[Literal["generate", "judge"]],
+    *,
+    yes: bool,
+    trust_config: bool,
 ) -> None:
-    """Before any call to a non-Ollama provider: show calls, tokens and host, then ask."""
+    """Before any call to a gated model: show calls, tokens, host and key variable, then ask."""
     stages.require(run_dir, stages.CHUNKS, "ingest")
     plan = estimate(config, run_dir, used)
     if not plan.remote:
         return
     typer.echo(f"This run makes up to about {plan.calls} model calls and ~{plan.tokens} tokens")
     typer.echo("(a rough estimate; retries are not counted). Text from your documents is sent to:")
-    for role, model in plan.remote:
-        typer.echo(f"  {role}: {model.model} at {model.host}")
-    if yes:
+    for gated in plan.remote:
+        typer.echo(f"  {gated.describe()}")
+    if may_skip_question(plan.remote, yes=yes, trust_config=trust_config):
         return
+    if yes:
+        typer.echo("--yes does not cover a custom host or key variable. If you have checked")
+        typer.echo("them, add --trust-config.")
     try:
         confirmed = typer.confirm("Continue?")
     except typer.Abort:
@@ -103,11 +122,16 @@ def ingest_command(
 
 
 @app.command("generate")
-def generate_command(run_dir: RunDirArg, force: ForceOpt = False, yes: YesOpt = False) -> None:
+def generate_command(
+    run_dir: RunDirArg,
+    force: ForceOpt = False,
+    yes: YesOpt = False,
+    trust_config: TrustOpt = False,
+) -> None:
     """Generate samples from the chunks."""
     with _friendly_errors():
         loaded = stages.load_run_config(run_dir)
-        _gate(loaded, run_dir, {"generate"}, yes=yes)
+        _gate(loaded, run_dir, {"generate"}, yes=yes, trust_config=trust_config)
         client = build_client(loaded.generator).with_budget(CallBudget(loaded.max_calls))
         _report("generate", stages.generate(loaded, client, run_dir, force=force))
 
@@ -120,11 +144,16 @@ def dedup_command(run_dir: RunDirArg, force: ForceOpt = False) -> None:
 
 
 @app.command("judge")
-def judge_command(run_dir: RunDirArg, force: ForceOpt = False, yes: YesOpt = False) -> None:
+def judge_command(
+    run_dir: RunDirArg,
+    force: ForceOpt = False,
+    yes: YesOpt = False,
+    trust_config: TrustOpt = False,
+) -> None:
     """Score samples with the judge model."""
     with _friendly_errors():
         loaded = stages.load_run_config(run_dir)
-        _gate(loaded, run_dir, {"judge"}, yes=yes)
+        _gate(loaded, run_dir, {"judge"}, yes=yes, trust_config=trust_config)
         client = build_client(loaded.judge).with_budget(CallBudget(loaded.max_calls))
         _report("judge", stages.judge(loaded, client, run_dir, force=force))
 
@@ -171,6 +200,7 @@ def run_command(
     ] = None,
     force: ForceOpt = False,
     yes: YesOpt = False,
+    trust_config: TrustOpt = False,
 ) -> None:
     """Run every stage, skipping stages that already finished."""
     with _friendly_errors():
@@ -185,10 +215,12 @@ def run_command(
             target,
             judge_client=build_client(loaded.judge),
             force=force,
-            before_model_calls=lambda: _gate(loaded, target, {"generate", "judge"}, yes=yes),
+            before_model_calls=lambda: _gate(
+                loaded, target, {"generate", "judge"}, yes=yes, trust_config=trust_config
+            ),
         )
     for warning in result.warnings:
-        typer.echo(f"Warning: {warning}", err=True)
+        typer.echo(printable(f"Warning: {warning}"), err=True)
     if result.skipped:
         typer.echo(f"Skipped (output exists): {', '.join(result.skipped)}")
     mix = ", ".join(f"{name} {share:.0%}" for name, share in result.achieved_mix.items())

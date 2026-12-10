@@ -10,6 +10,7 @@ from groundset.config import ModelConfig
 from groundset.models.client import BackendError, ModelClient
 from groundset.models.factory import build_client
 from groundset.models.ollama import OllamaBackend
+from tests.models.fake_server import serve
 
 
 class Qa(BaseModel):
@@ -93,3 +94,16 @@ def test_without_think_in_config_the_model_default_is_kept(fake_ollama: FakeOlla
     body = fake_ollama.requests[0]["body"]
     assert isinstance(body, dict)
     assert "think" not in body
+
+
+def test_an_unexpected_reply_is_shown_truncated_and_without_control_characters() -> None:
+    with serve({"error": "\x1b[2K\rspoof " + "x" * 5000}) as server:
+        backend = OllamaBackend(model="m", host=f"http://127.0.0.1:{server.server_port}")
+
+        with pytest.raises(BackendError) as raised:
+            backend.complete("hi", {})
+
+    message = str(raised.value)
+    assert "spoof" in message
+    assert message.isprintable()
+    assert len(message) < 500

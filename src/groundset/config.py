@@ -6,6 +6,8 @@ from pydantic import BaseModel, ConfigDict, Field, ValidationError, field_valida
 
 GeneratedType = Literal["factual", "reasoning", "false_premise", "unanswerable"]
 ExportFormat = Literal["jsonl", "csv", "parquet", "hf"]
+DEFAULT_HOSTS = {"ollama": "http://localhost:11434", "openai": "https://api.openai.com/v1"}
+DEFAULT_KEY_ENV = "OPENAI_API_KEY"
 
 
 class ConfigError(Exception):
@@ -28,11 +30,9 @@ class ModelConfig(BaseModel):
     def _provider_defaults(self) -> "ModelConfig":
         if self.think is not None and self.provider != "ollama":
             raise ValueError("think is only supported for provider: ollama")
-        if self.provider == "ollama":
-            self.host = self.host or "http://localhost:11434"
-        else:
-            self.host = self.host or "https://api.openai.com/v1"
-            self.api_key_env = self.api_key_env or "OPENAI_API_KEY"
+        self.host = self.host or DEFAULT_HOSTS[self.provider]
+        if self.provider == "openai":
+            self.api_key_env = self.api_key_env or DEFAULT_KEY_ENV
         return self
 
 

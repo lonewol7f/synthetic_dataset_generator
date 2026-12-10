@@ -4,6 +4,7 @@ Newest first. Add a few lines at the top after each change: what was done, what'
 
 ## 2026-12-10
 
+- **Done (#18, SEC-01 and SEC-11):** the gate shows each gated model's role, model, host and key variable name. `--yes` skips the question only for the default key variable with the default or a loopback host; otherwise it needs the new `--trust-config` flag (`run`, `generate`, `judge`). Control characters are removed from gate lines and CLI errors.
 - **Done (no ticket):** a rejection in review now has a reason. The review app requires one, it is saved as `note` on the review decision, and `export` writes each rejected sample to `rejected.jsonl` (`stage: review`, `reason: rejected_in_review`, `note`). Accepting the sample later removes the record. Older decisions without a note still load.
 - **Done (no ticket):** `judge_unanswerable.v2`. The v1 judge accepted answerable questions given a declining answer because it trusted the gold answer. v2 tells it to search the text first, and its reply shape puts `rationale` before `score` (unanswerable only), so it looks before it scores. Developed on SQuAD questions 101-150, which `make eval` does not score.
 - **`make eval` before and after** (judge `qwen3:4b`, `think: false`; SQuAD, first 100 questions):

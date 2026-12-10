@@ -3,10 +3,12 @@ import urllib.error
 import urllib.request
 
 from groundset.models.client import BackendError
+from groundset.models.printable import printable
 
 # At temperature 0 a model that starts repeating itself never stops on its own. A cut-off reply
 # fails validation and costs one sample; without the cap the request times out and ends the run.
 GREEDY_MAX_TOKENS = 4096
+SHOWN_REPLY_CHARS = 200
 
 
 class OllamaBackend:
@@ -52,8 +54,9 @@ class OllamaBackend:
                 f"and pull the model with `ollama pull {self.model}`."
             ) from err
         if not isinstance(body, dict) or not isinstance(body.get("message"), dict):
+            shown = printable(repr(body))[:SHOWN_REPLY_CHARS]
             raise BackendError(
-                f"Unexpected reply from Ollama at {self._url}: {body!r}. "
+                f"Unexpected reply from Ollama at {self._url}: {shown}. "
                 "Check that the host is an Ollama server and that it is up to date."
             )
         content: object = body["message"].get("content")

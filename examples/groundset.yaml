@@ -1,0 +1,5 @@
+# The config behind the example output in the README. The handbook in docs/ is made up.
+generator: {provider: ollama, model: "gemma4:e2b-it-qat"}
+judge: {provider: ollama, model: "qwen3:4b", think: false}
+target_samples: 16
+type_mix: {factual: 0.25, reasoning: 0.25, false_premise: 0.25, unanswerable: 0.25}

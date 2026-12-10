@@ -1,15 +1,83 @@
 # groundset
 
-Turn PDFs and Markdown into a grounded QA benchmark for testing RAG pipelines and prompts, on an ordinary laptop. It generates samples of four types (factual, reasoning, false-premise and unanswerable), drops duplicates, has a separate judge model score each one, and exports JSONL, CSV, Parquet or a Hugging Face `datasets` folder. Every rejected sample is kept with its reason.
+**Turn your documents into a test set for your RAG pipeline, using local models on a laptop.**
 
-Pipeline: ingest, chunk, generate, validate, dedup, judge, review, export. No fine-tuning.
+You can't tell whether a retrieval pipeline is any good without questions that have known answers, and writing them by hand is slow. groundset reads PDFs and Markdown, writes question-answer pairs grounded in them, has a second model judge each one, lets you review the survivors, and exports a benchmark.
+
+It makes four kinds of question, because a pipeline that only gets easy lookups right will still fail its users:
+
+| Sample type | What it tests |
+|---|---|
+| Factual | Can the pipeline find a fact stated in the text? |
+| Reasoning | Can it combine facts, count, or apply a condition? |
+| False premise | Does it correct a wrong assumption, or play along? |
+| Unanswerable | Does it admit the text doesn't say, or make something up? |
+
+```mermaid
+flowchart LR
+    A[PDF / Markdown] --> B[ingest and chunk]
+    B --> C[generate<br/>generator model]
+    C --> D[validate and dedup<br/>embeddings]
+    D --> E[judge<br/>second model]
+    E --> F[review<br/>you]
+    F --> G[export<br/>JSONL, CSV, Parquet, HF]
+    D -. rejected, with reason .-> R[rejected.jsonl]
+    E -.-> R
+    F -.-> R
+```
+
+## Example output
+
+From a real run on [a made-up library handbook](examples/docs/library-handbook.md), with `gemma4:e2b-it-qat` writing and `qwen3:4b` judging. 20 samples were generated; the judge accepted 14.
+
+| Type | Question | Gold answer |
+|---|---|---|
+| Factual | What is the daily fine for a late film? | A late film costs 1 dollar a day. |
+| Reasoning | If a student drops a book at the return slot at 8:30 am on a Wednesday, based on the library's return policy, on what specific date will that drop be counted as returned? | Tuesday, because items dropped before 9 am count as returned the day before. *(shortened)* |
+| False premise | Can adults borrow a maximum of 6 items at a single time? | No, the text states that adults may borrow up to 12 items at a time. |
+| Unanswerable | What is the procedure a member must follow if they are late returning an item, but the item is less than 60 days overdue? | The text does not describe the procedure for items that are less than 60 days late. |
+
+**What the judge caught.** The generator offered *"What is the maximum number of items that an adult may borrow at one time?"* as unanswerable. The judge rejected it, quoting the sentence that says adults may borrow up to 12.
+
+**What it missed.** It accepted a reasoning answer saying that a member whose lost book turns up pays only the 5 dollar handling fee. The answer forgets the late fine. This is why there is a review step.
+
+## Review before you export
+
+A local app shows each accepted sample next to its source text and the judge's reasons. Accept, edit, or reject with a reason.
+
+<img src="docs/images/review-app.png" alt="The review app showing a reasoning question, its answer, the source chunk and the judge's score for each criterion" width="600">
+
+## How far can you trust the judge?
+
+An LLM judge is only useful if you know how often it's wrong, so `make eval` measures it against labelled cases. Current results with `qwen3:4b`:
+
+| Eval set | Judge agrees with the label |
+|---|---|
+| [SQuAD 2.0](https://rajpurkar.github.io/SQuAD-explorer/) slice, factual | 119 of 125 (95%) |
+| SQuAD 2.0 slice, unanswerable | 83 of 100 (83%) |
+| Samples labelled by hand (all four types) | 20 of 24 |
+
+The hand-labelled set is small, so read it as a smoke test. Full history is in [docs/STATUS.md](docs/STATUS.md); data sources are in [eval/SOURCES.md](eval/SOURCES.md).
+
+### A bug the eval found
+
+The unanswerable judge first agreed with only **43 of 100** labels. It accepted 57 of 63 answerable questions as unanswerable: if the gold answer said "the text doesn't say", the judge believed it.
+
+The new rubric tells the judge to search the text for an answer *before* reading the gold answer, and the reply format makes it write its reasoning before its score. In the run that tested the change, agreement went to **83 of 100** and wrongly accepted questions fell from 57 to 5. The cost: it rejected 12 of 37 genuinely unanswerable questions, which for a benchmark is the cheaper mistake. The rubric was developed on SQuAD questions that the eval does not score.
+
+## Engineering notes
+
+- **Resumable.** Every stage writes to a run directory, so an interrupted run continues without repeating model calls.
+- **Traceable.** Each sample records its source chunk, both models, prompt and rubric versions, scores and review decision.
+- **Careful with your data.** The command line asks before sending your text to another computer. Document text is fenced off as data in prompts. See the [security review](docs/security/review-2026-12-10.md) and what was fixed.
+- **Tested.** Over 200 tests, strict type checking, and a stub model so the suite needs no LLM.
 
 ## Install
 
 Python 3.11 or newer and [uv](https://docs.astral.sh/uv/). From a clone of this repository:
 
 ```bash
-uv sync --frozen --no-dev
+uv sync --frozen --no-dev --extra review
 ```
 
 ```bash
@@ -18,31 +86,33 @@ source .venv/bin/activate
 
 This installs the exact dependency versions in `uv.lock`, checked against their hashes. groundset is not on PyPI yet.
 
-Optional extras: `review` (the review app), `parquet` and `hf` (those export formats). Name every one you want in the same command, because `uv sync` removes the ones you leave out:
+Optional extras: `review` (the review app), `parquet` and `hf` (those export formats). Name every one you want in the same command, because `uv sync` removes the ones you leave out.
 
-```bash
-uv sync --frozen --no-dev --extra review --extra parquet
-```
+## Quick start
 
-## Quick start with Ollama
-
-Install [Ollama](https://ollama.com), pull a model, and write `groundset.yaml`:
+Install [Ollama](https://ollama.com) and pull the two models:
 
 ```bash
 ollama pull gemma4:e2b-it-qat
 ```
 
-```yaml
-generator: {provider: ollama, model: "gemma4:e2b-it-qat"}
-judge: {provider: ollama, model: "gemma4:e2b-it-qat"}
-target_samples: 20
-type_mix: {factual: 0.4, reasoning: 0.2, false_premise: 0.2, unanswerable: 0.2}
+```bash
+ollama pull qwen3:4b
 ```
 
-Using the same model as generator and judge works, but the judge may favour its own output, and groundset warns about it. Then run every stage on a folder of `.md` and `.pdf` files:
+Run the example from above (your questions will differ, since the generator is not deterministic):
 
 ```bash
-groundset run ./docs --config groundset.yaml
+groundset run examples/docs --config examples/groundset.yaml
+```
+
+To use your own documents, point it at a folder of `.md` and `.pdf` files. The config is a few lines ([examples/groundset.yaml](examples/groundset.yaml)):
+
+```yaml
+generator: {provider: ollama, model: "gemma4:e2b-it-qat"}
+judge: {provider: ollama, model: "qwen3:4b", think: false}
+target_samples: 16
+type_mix: {factual: 0.25, reasoning: 0.25, false_premise: 0.25, unanswerable: 0.25}
 ```
 
 The run lives in `runs/<run id>/`. The benchmark is `export/benchmark.jsonl`; rejected samples with their reasons are in `rejected.jsonl`. Run a single stage, or resume, with the stage commands on a run directory:
@@ -104,8 +174,12 @@ Opens a local app (`http://localhost:8501`, reachable only from this computer un
 
 ## Limits
 
-English only: prompts and rubrics are English, and the default dedup embedding model is English, so other languages can get silently weak dedup. Other languages are not tested. Text PDFs only. The judge is a model, so its verdicts are not ground truth; `make eval` (from a clone, with Ollama running) measures how often it agrees with hand labels and a SQuAD 2.0 slice. See `docs/STATUS.md` for the latest numbers.
+English only: prompts and rubrics are English, and the default dedup embedding model is English, so other languages can get silently weak dedup. Other languages are not tested. Text PDFs only. The judge is a model, so its verdicts are not ground truth; `make eval` (from a clone, with Ollama running) measures how often it agrees with hand labels and a SQuAD 2.0 slice. See [the results above](#how-far-can-you-trust-the-judge).
 
 ## Development
 
 `uv sync --frozen --all-extras`, then `make check`. See `docs/PROCESS.md`.
+
+## License
+
+[MIT](LICENSE)

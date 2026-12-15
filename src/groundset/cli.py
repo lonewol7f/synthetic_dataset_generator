@@ -12,14 +12,14 @@ from groundset.models.factory import build_client
 from groundset.models.printable import printable
 from groundset.pipeline import stages
 from groundset.pipeline.chunk import EmptyPageError
-from groundset.pipeline.estimate import estimate
+from groundset.pipeline.estimate import Estimate, estimate
 from groundset.pipeline.export import MissingExtraError
 from groundset.pipeline.runner import NoSourcesError, find_sources, new_run_dir, run
 from groundset.pipeline.seeds import SeedError
 from groundset.pipeline.stages import JUDGED, MissingInputError, require
 from groundset.review.launch import PORT, UntrustedRunDirError, launch
 from groundset.scoring.inputs import AnswersFileError, BenchmarkFileError
-from groundset.scoring.score import Tally, UnsupportedScoreError, score
+from groundset.scoring.score import Tally, score
 from groundset.terminal.confirm import ask_before_sending
 
 app = typer.Typer(
@@ -55,7 +55,6 @@ def _friendly_errors() -> Iterator[None]:
         MaxCallsReached,
         MissingExtraError,
         UntrustedRunDirError,
-        UnsupportedScoreError,
         AnswersFileError,
         BenchmarkFileError,
     ) as err:
@@ -75,7 +74,11 @@ def _gate(
 ) -> None:
     """Before any call to a gated model: show calls, tokens, host and key variable, then ask."""
     stages.require(run_dir, stages.CHUNKS, "ingest")
-    plan = estimate(config, run_dir, used)
+    _ask(estimate(config, run_dir, used), yes=yes, trust_config=trust_config)
+
+
+def _ask(plan: Estimate, *, yes: bool, trust_config: bool) -> None:
+    """The one rule, wording and question for every command that sends text to a gated model."""
     if not plan.remote:
         return
     typer.echo(f"This run makes up to about {plan.calls} model calls and ~{plan.tokens} tokens")
@@ -165,11 +168,21 @@ def score_command(
     config: ConfigOpt = Path("groundset.yaml"),
     out: Annotated[Path | None, typer.Option(help="Output folder, default ANSWERS.score.")] = None,
     force: ForceOpt = False,
+    yes: YesOpt = False,
+    trust_config: TrustOpt = False,
 ) -> None:
     """Mark a pipeline's answers against a benchmark with the judge model."""
     with _friendly_errors():
         client = build_client(load_config(config).judge)
-        result = score(benchmark, answers, config, client, out=out, force=force)
+        result = score(
+            benchmark,
+            answers,
+            config,
+            client,
+            out=out,
+            force=force,
+            before_model_calls=lambda plan: _ask(plan, yes=yes, trust_config=trust_config),
+        )
     typer.echo(f"Correct answers (judge: {printable(result.judge_model)})")
     overall = result.overall
     widths = (max(2, len(str(overall.correct))), max(2, len(str(overall.counted))))

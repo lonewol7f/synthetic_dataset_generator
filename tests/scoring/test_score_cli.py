@@ -1,6 +1,7 @@
 import json
 from pathlib import Path
 
+import pytest
 from typer.testing import CliRunner
 
 from groundset import score
@@ -22,9 +23,11 @@ def files(tmp_path: Path, host: str, sample_type: str = "factual") -> tuple[Path
     return write_inputs(tmp_path, [sample(1, sample_type), sample(2)], local_config(host))
 
 
-def run_score(*paths: Path, flags: tuple[str, ...] = ()) -> tuple[int, list[str]]:
+def run_score(
+    *paths: Path, flags: tuple[str, ...] = (), user_input: str | None = None
+) -> tuple[int, list[str]]:
     args = ["score", *map(str, paths[:2]), "--config", str(paths[2]), *flags]
-    result = CliRunner().invoke(app, args)
+    result = CliRunner().invoke(app, args, input=user_input)
     return result.exit_code, result.output.splitlines()
 
 
@@ -155,3 +158,111 @@ def test_a_missing_benchmark_or_answers_file_is_one_line_and_exit_1(tmp_path: Pa
     code, lines = run_score(benchmark, answers, config)
     assert (code, len(lines)) == (1, 1)
     assert lines[0].startswith("Cannot read the answers file ")
+
+
+def openai_config(host: str, key_env: str = "OPENAI_API_KEY") -> str:
+    return (
+        "generator: {provider: ollama, model: g}\n"
+        f"judge: {{provider: openai, model: judge-model, host: '{host}', api_key_env: {key_env}}}\n"
+    )
+
+
+def openai_reply() -> dict[str, object]:
+    return {"choices": [{"message": {"content": verdict(True)}}]}
+
+
+def test_a_paid_judge_shows_the_estimate_host_and_key_and_no_stops_before_any_call(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("OTHER_SECRET", "dummy-key")
+    with serve(openai_reply()) as server:
+        host = f"http://127.0.0.1:{server.server_port}/v1"
+        paths = write_inputs(tmp_path, [sample(1), sample(2)], openai_config(host, "OTHER_SECRET"))
+
+        code, lines = run_score(*paths, user_input="n\n")
+
+    text = "\n".join(lines)
+    assert code == 1
+    assert "makes up to about 2 model calls" in text
+    assert f"judge: judge-model at {host}, key from $OTHER_SECRET" in text
+    assert text.endswith("No model calls were made.")
+    assert server.requests == []
+    assert not (tmp_path / "answers.score").exists()
+
+
+def test_an_ollama_judge_on_another_computer_asks_and_a_local_one_does_not(
+    tmp_path: Path,
+) -> None:
+    remote = write_inputs(tmp_path, [sample(1)], local_config("https://gpu.example:11434"))
+
+    code, lines = run_score(*remote, user_input="n\n")
+
+    assert code == 1
+    assert "judge: judge-model at https://gpu.example:11434" in "\n".join(lines)
+    with serve({"message": {"content": verdict(True)}}) as server:
+        (tmp_path / "local").mkdir()
+        local = files(tmp_path / "local", f"http://127.0.0.1:{server.server_port}")
+
+        code, lines = run_score(*local)
+
+    assert code == 0
+    assert "model calls" not in "\n".join(lines)
+
+
+@pytest.mark.parametrize(
+    ("key_env", "flags", "calls"),
+    [
+        ("OPENAI_API_KEY", ("--yes",), 1),
+        ("OTHER_SECRET", ("--yes",), 0),
+        ("OTHER_SECRET", ("--yes", "--trust-config"), 1),
+        ("OTHER_SECRET", ("--trust-config",), 0),
+    ],
+)
+def test_yes_and_trust_config_answer_for_the_user_as_they_do_for_judge(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    key_env: str,
+    flags: tuple[str, ...],
+    calls: int,
+) -> None:
+    monkeypatch.setenv(key_env, "dummy-key")
+    with serve(openai_reply()) as server:
+        host = f"http://127.0.0.1:{server.server_port}/v1"
+        paths = write_inputs(tmp_path, [sample(1)], openai_config(host, key_env))
+
+        run_score(*paths, flags=flags, user_input="n\n")
+
+    assert len(server.requests) == calls
+
+
+def test_a_refusal_after_force_keeps_the_verdicts_and_a_finished_score_asks_nothing(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("OPENAI_API_KEY", "dummy-key")
+    with serve(openai_reply()) as server:
+        host = f"http://127.0.0.1:{server.server_port}/v1"
+        paths = write_inputs(tmp_path, [sample(1)], openai_config(host))
+        run_score(*paths, flags=("--yes",))
+        saved = saved_verdicts(tmp_path)
+
+        _, again = run_score(*paths)
+        code, forced = run_score(*paths, flags=("--force",), user_input="n\n")
+
+    assert "model calls" not in "\n".join(again)
+    assert (code, len(server.requests)) == (1, 1)
+    assert "No model calls were made." in forced
+    assert saved_verdicts(tmp_path) == saved
+
+
+def test_a_mistake_in_the_answers_file_comes_before_the_question(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("OPENAI_API_KEY", "dummy-key")
+    paths = write_inputs(tmp_path, [sample(1)], openai_config("http://127.0.0.1:1/v1"))
+    paths[1].write_text("not json\n")
+
+    code, lines = run_score(*paths, user_input="y\n")
+
+    assert code == 1
+    assert len(lines) == 1
+    assert lines[0].startswith("Answers file line 1 ")

@@ -1,3 +1,4 @@
+from collections.abc import Iterable
 from pathlib import Path
 from typing import Literal
 
@@ -42,3 +43,13 @@ def estimate(config: Config, run_dir: Path, which: set[Literal["generate", "judg
     used = [("generator", config.generator)] if "generate" in which else []
     used += [("judge", config.judge)] if "judge" in which else []
     return Estimate(calls=calls, tokens=tokens, remote=gated_models(used))
+
+
+def estimate_scoring(config: Config, texts: Iterable[list[str]]) -> Estimate:
+    """One judge call per item, each item being every text sent in that call."""
+    calls = tokens = 0
+    for sent in texts:
+        calls += 1
+        words = sum(len(text.split()) for text in sent)
+        tokens += PROMPT_OVERHEAD_TOKENS + int(words * TOKENS_PER_WORD)
+    return Estimate(calls=calls, tokens=tokens, remote=gated_models([("judge", config.judge)]))

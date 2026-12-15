@@ -1,6 +1,7 @@
 import json
 import os
 import re
+from collections.abc import Callable
 from pathlib import Path
 
 import pytest
@@ -9,8 +10,9 @@ from groundset import ScoreResult, score
 from groundset.models.budget import MaxCallsReached
 from groundset.models.client import ModelClient
 from groundset.models.stub import StubBackend
+from groundset.pipeline.estimate import Estimate
 from groundset.pipeline.records import ExportedSample
-from groundset.scoring.score import AnswerReply, Tally, UnsupportedScoreError
+from groundset.scoring.score import AnswerReply, Tally
 from tests.scoring.conftest import CONFIG, sample, saved_verdicts, verdict, write_inputs
 
 
@@ -19,11 +21,26 @@ class Setup:
         self.benchmark, self.answers, self.config = write_inputs(tmp_path, samples, config)
 
     def run(
-        self, replies: list[str], out: Path | None = None, judge: str = "stub"
+        self,
+        replies: list[str],
+        out: Path | None = None,
+        judge: str = "stub",
+        before: Callable[[Estimate], None] | None = None,
+        force: bool = False,
     ) -> tuple[ScoreResult, StubBackend]:
         backend = StubBackend(replies)
         backend.model = judge
-        result = score(self.benchmark, self.answers, self.config, ModelClient(backend), out=out)
+        client = ModelClient(backend)
+        hook = before or (lambda plan: None)
+        result = score(
+            self.benchmark,
+            self.answers,
+            self.config,
+            client,
+            out=out,
+            force=force,
+            before_model_calls=hook,
+        )
         return result, backend
 
 
@@ -141,14 +158,6 @@ def test_a_reply_invalid_twice_is_saved_as_no_verdict_with_its_raw_text(tmp_path
     saved = saved_verdicts(tmp_path)
     assert [v["verdict"] for v in saved] == ["no_verdict", "correct"]
     assert saved[0]["raw_text"] == "second nonsense"
-
-
-def test_a_judge_that_is_not_local_ollama_is_refused_before_any_call(tmp_path: Path) -> None:
-    config = "generator: {provider: ollama, model: g}\njudge: {provider: openai, model: j}\n"
-    setup = Setup(tmp_path, [sample(1)], config)
-
-    with pytest.raises(UnsupportedScoreError, match="Ollama"):
-        setup.run([])
 
 
 def test_the_result_tallies_each_type_present_and_the_overall_adds_them_up(tmp_path: Path) -> None:
@@ -309,3 +318,88 @@ def test_a_second_call_judges_only_the_samples_without_a_verdict(tmp_path: Path)
     assert "Pipeline s3" in backend.prompts[0]
     assert result.overall == Tally(correct=2, not_correct=1)
     assert [v["verdict"] for v in saved_verdicts(tmp_path)] == ["correct", "not_correct", "correct"]
+
+
+def test_the_estimate_counts_only_the_samples_that_will_be_judged(tmp_path: Path) -> None:
+    setup = Setup(tmp_path, [sample(1), sample(2), sample(3)])
+    setup.answers.write_text(setup.answers.read_text().split("\n")[0] + "\n")
+    seen: list[Estimate] = []
+
+    setup.run([verdict(True)], before=seen.append)
+
+    assert [plan.calls for plan in seen] == [1]
+
+
+def test_the_estimate_counts_the_pipeline_answer_it_sends(tmp_path: Path) -> None:
+    short = Setup(tmp_path, [sample(1)])
+    (tmp_path / "long").mkdir()
+    long = Setup(tmp_path / "long", [sample(1)])
+    answer = {"id": "s1", "question": "Question 1?", "answer": "word " * 400}
+    long.answers.write_text(json.dumps(answer) + "\n")
+    seen: list[Estimate] = []
+
+    short.run([verdict(True)], before=seen.append)
+    long.run([verdict(True)], before=seen.append)
+
+    assert seen[1].tokens - seen[0].tokens >= 400
+
+
+def test_a_finished_score_asks_nothing_and_a_resumed_one_counts_only_the_unsaved(
+    tmp_path: Path,
+) -> None:
+    setup = Setup(tmp_path, [sample(1), sample(2), sample(3)])
+    interrupt(setup, [verdict(True), verdict(True)])
+    seen: list[Estimate] = []
+
+    setup.run([verdict(True)], before=seen.append)
+    setup.run([], before=seen.append)
+
+    assert [plan.calls for plan in seen] == [1]
+
+
+@pytest.mark.parametrize("why", ["newer answers", "force"])
+def test_saved_progress_that_will_not_be_reused_is_counted_again(tmp_path: Path, why: str) -> None:
+    setup = Setup(tmp_path, [sample(1), sample(2)])
+    interrupt(setup, [verdict(True)])
+    if why == "newer answers":
+        newer(setup.answers)
+    seen: list[Estimate] = []
+
+    setup.run([verdict(True), verdict(True)], force=why == "force", before=seen.append)
+
+    assert [plan.calls for plan in seen] == [2]
+
+
+def test_blank_answers_are_missing_so_nothing_is_estimated_asked_or_called(
+    tmp_path: Path,
+) -> None:
+    setup = Setup(tmp_path, [sample(1), sample(2)])
+    blanks = (
+        json.dumps({"id": s, "question": f"Question {s[1:]}?", "answer": a})
+        for s, a in (("s1", ""), ("s2", "  "))
+    )
+    setup.answers.write_text("\n".join(blanks) + "\n")
+    seen: list[Estimate] = []
+
+    result, backend = setup.run([], before=seen.append)
+
+    assert (seen, backend.prompts) == ([], [])
+    assert result.overall == Tally(missing=2)
+
+
+def test_a_refusal_in_the_hook_keeps_the_verdicts_and_progress_already_saved(
+    tmp_path: Path,
+) -> None:
+    setup = Setup(tmp_path, [sample(1), sample(2)])
+    setup.run([verdict(True), verdict(True)])
+    folder = tmp_path / "answers.score"
+    (folder / "score.progress.jsonl").write_text('{"id": "kept"}\n')
+    before = {path.name: path.read_text() for path in folder.iterdir()}
+
+    def refuse(plan: Estimate) -> None:
+        raise KeyboardInterrupt
+
+    with pytest.raises(KeyboardInterrupt):
+        setup.run([], force=True, before=refuse)
+
+    assert {path.name: path.read_text() for path in folder.iterdir()} == before

@@ -1,6 +1,7 @@
 """Mark a pipeline's answers against a benchmark with the judge model."""
 
 from collections import Counter
+from collections.abc import Callable
 from pathlib import Path
 from typing import Literal, get_args
 
@@ -9,13 +10,14 @@ from pydantic import BaseModel
 from groundset.config import load_config
 from groundset.models.budget import CallBudget, MaxCallsReached
 from groundset.models.client import InvalidOutput, ModelClient
-from groundset.pipeline.gate import gated_models
+from groundset.pipeline.estimate import Estimate, estimate_scoring
 from groundset.pipeline.records import ExportedSample, SampleType
 from groundset.pipeline.store import Progress, is_current, read_jsonl, write_jsonl
 from groundset.prompts import fill
 from groundset.scoring.inputs import PipelineAnswer, read_answers, read_benchmark
 
 VERDICTS = "verdicts.jsonl"
+STAGE = "score"
 
 RUBRIC_VERSIONS: dict[str, str] = {
     "factual": "answer_verdict_factual_reasoning.v1",
@@ -23,10 +25,6 @@ RUBRIC_VERSIONS: dict[str, str] = {
     "false_premise": "answer_verdict_false_premise.v1",
     "unanswerable": "answer_verdict_unanswerable.v1",
 }
-
-
-class UnsupportedScoreError(Exception):
-    """This version of `score` cannot use the judge model yet."""
 
 
 class AnswerReply(BaseModel):
@@ -79,12 +77,25 @@ def _verdict_id(verdict: AnswerVerdict) -> str:
     return verdict.id
 
 
-def _refuse_unsupported(judge_is_gated: bool) -> None:
-    if judge_is_gated:
-        raise UnsupportedScoreError(
-            "score only works with an Ollama judge on this computer for now. "
-            "Set judge to provider: ollama with a localhost host."
-        )
+def _answer_text(answers: dict[str, PipelineAnswer], sample: ExportedSample) -> str:
+    """The pipeline's answer to a sample, or "" when the answers file has no line for it."""
+    given = answers.get(sample.id)
+    return given.answer if given else ""
+
+
+def _is_missing(answer: str) -> bool:
+    return not answer.strip()
+
+
+def _to_judge(
+    samples: list[ExportedSample], answers: dict[str, PipelineAnswer], saved: set[str]
+) -> list[list[str]]:
+    """The texts of each call still to be made: none for a missing answer or a saved verdict."""
+    return [
+        [s.chunk_text, s.question, s.answer, _answer_text(answers, s)]
+        for s in samples
+        if s.id not in saved and not _is_missing(_answer_text(answers, s))
+    ]
 
 
 def _verdict(sample: ExportedSample, answer: str, client: ModelClient) -> AnswerVerdict:
@@ -97,7 +108,7 @@ def _verdict(sample: ExportedSample, answer: str, client: ModelClient) -> Answer
         judge_model=client.model,
         rubric_version=version,
     )
-    if not answer.strip():
+    if _is_missing(answer):
         return record
     prompt = fill(
         version,
@@ -123,8 +134,7 @@ def _judge_all(
     for sample in samples:
         saved = progress.done.get(sample.id)
         if saved is None:
-            given = answers.get(sample.id)
-            saved = _verdict(sample, given.answer if given else "", client)
+            saved = _verdict(sample, _answer_text(answers, sample), client)
             progress.add(saved)
         verdicts.append(saved)
     return verdicts
@@ -138,17 +148,19 @@ def score(
     *,
     out: Path | None = None,
     force: bool = False,
+    before_model_calls: Callable[[Estimate], None] = lambda plan: None,
 ) -> ScoreResult:
     """Write one verdict per benchmark sample to `verdicts.jsonl`.
 
     Each verdict is saved as it is made, so a second call judges only the samples without one.
     A finished score makes no calls. When the benchmark, the answers or the config file is
     newer than the saved verdicts, or `force` is set, every sample is judged again.
-    Like `groundset.run`, it does not ask first.
+    `before_model_calls` gets the estimate for the samples to be judged, after both inputs are
+    checked and before anything is deleted or any model is called; it is skipped when there is
+    nothing to judge. Like `groundset.run`, `score` itself does not ask first.
     """
     loaded = load_config(config)
     samples = read_benchmark(benchmark)
-    _refuse_unsupported(bool(gated_models([("judge", loaded.judge)])))
     answers_by_id = read_answers(answers, samples)
     budget = CallBudget(loaded.max_calls)
     client = client.with_budget(budget)
@@ -157,10 +169,16 @@ def score(
     if not force and is_current(out_dir / VERDICTS, *inputs):
         verdicts = read_jsonl(out_dir / VERDICTS, AnswerVerdict)
     else:
+        saved = Progress.saved(
+            out_dir, STAGE, *inputs, force=force, unit=AnswerVerdict, key=_verdict_id
+        )
+        plan = estimate_scoring(loaded, _to_judge(samples, answers_by_id, set(saved)))
+        if plan.calls:
+            before_model_calls(plan)
         out_dir.mkdir(parents=True, exist_ok=True)
         (out_dir / VERDICTS).unlink(missing_ok=True)  # old ones must not pass for finished
         progress = Progress(
-            out_dir, "score", *inputs, force=force, unit=AnswerVerdict, key=_verdict_id
+            out_dir, STAGE, *inputs, force=force, unit=AnswerVerdict, key=_verdict_id
         )
         try:
             verdicts = _judge_all(samples, answers_by_id, client, progress)

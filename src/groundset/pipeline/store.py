@@ -42,6 +42,15 @@ def replace_rejected(run_dir: Path, stage: str, items: Sequence[RejectedSample])
     write_jsonl(path, [*others, *items])
 
 
+def _progress_path(directory: Path, stage: str) -> Path:
+    return directory / f"{stage}.progress.jsonl"
+
+
+def _reusable(path: Path, inputs: tuple[Path, ...], force: bool) -> bool:
+    """Saved progress is reused unless forced or an input is newer; otherwise it is deleted."""
+    return path.exists() and not force and is_current(path, *inputs)
+
+
 class Progress(Generic[Unit]):
     """Units a stage finished, kept in a file beside its output so an interrupted stage can resume.
 
@@ -57,13 +66,25 @@ class Progress(Generic[Unit]):
         unit: type[Unit],
         key: Callable[[Unit], str],
     ) -> None:
-        self.path = directory / f"{stage}.progress.jsonl"
-        stale = self.path.exists() and not is_current(self.path, *inputs)
-        if force or stale:
+        self.path = _progress_path(directory, stage)
+        if not _reusable(self.path, inputs, force):
             self.path.unlink(missing_ok=True)
-        self.done = (
-            {key(item): item for item in read_jsonl(self.path, unit)} if self.path.exists() else {}
-        )
+        self.done = self.saved(directory, stage, *inputs, force=force, unit=unit, key=key)
+
+    @staticmethod
+    def saved(
+        directory: Path,
+        stage: str,
+        *inputs: Path,
+        force: bool,
+        unit: type[Unit],
+        key: Callable[[Unit], str],
+    ) -> dict[str, Unit]:
+        """The units that would be reused, by key. Changes nothing, so it is safe before asking."""
+        path = _progress_path(directory, stage)
+        if not _reusable(path, inputs, force):
+            return {}
+        return {key(item): item for item in read_jsonl(path, unit)}
 
     def add(self, unit: Unit) -> None:
         with self.path.open("a") as handle:

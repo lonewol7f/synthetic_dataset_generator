@@ -12,7 +12,7 @@ class AnswersFileError(Exception):
 
 
 class BenchmarkFileError(Exception):
-    """The benchmark file is missing or is not a groundset JSONL export."""
+    """The benchmark file is missing, is not a groundset JSONL export, or holds no samples."""
 
 
 class PipelineAnswer(BaseModel):

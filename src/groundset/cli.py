@@ -164,11 +164,12 @@ def score_command(
     ],
     config: ConfigOpt = Path("groundset.yaml"),
     out: Annotated[Path | None, typer.Option(help="Output folder, default ANSWERS.score.")] = None,
+    force: ForceOpt = False,
 ) -> None:
     """Mark a pipeline's answers against a benchmark with the judge model."""
     with _friendly_errors():
         client = build_client(load_config(config).judge)
-        result = score(benchmark, answers, config, client, out=out)
+        result = score(benchmark, answers, config, client, out=out, force=force)
     typer.echo(f"Correct answers (judge: {printable(result.judge_model)})")
     overall = result.overall
     widths = (max(2, len(str(overall.correct))), max(2, len(str(overall.counted))))

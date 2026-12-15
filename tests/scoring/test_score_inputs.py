@@ -113,7 +113,7 @@ def test_a_benchmark_with_no_samples_is_refused_without_calling_it_a_bad_export(
 def test_a_utf8_byte_order_mark_is_ignored_in_both_files(tmp_path: Path) -> None:
     paths = write_inputs(tmp_path, [sample(1)])
     for path in paths[:2]:
-        path.write_text("﻿" + path.read_text(), encoding="utf-8")
+        path.write_text("\ufeff" + path.read_text(), encoding="utf-8")
     replies = [verdict(True)]
 
     result = score(*paths, ModelClient(StubBackend(replies)))

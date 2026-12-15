@@ -1,13 +1,14 @@
 import os
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
 from pathlib import Path
-from typing import TypeVar
+from typing import Generic, TypeVar
 
 from pydantic import BaseModel
 
-from groundset.pipeline.records import ProgressUnit, RejectedSample
+from groundset.pipeline.records import RejectedSample
 
 Model = TypeVar("Model", bound=BaseModel)
+Unit = TypeVar("Unit", bound=BaseModel)
 
 REJECTED = "rejected.jsonl"
 
@@ -21,7 +22,15 @@ def write_jsonl(path: Path, items: Sequence[BaseModel]) -> None:
 
 
 def read_jsonl(path: Path, model: type[Model]) -> list[Model]:
-    return [model.model_validate_json(line) for line in path.read_text().splitlines() if line]
+    """Split on newlines only: `splitlines` also splits at U+2028 and U+0085 inside a string."""
+    return [model.model_validate_json(line) for line in path.read_text().split("\n") if line]
+
+
+def is_current(output: Path, *inputs: Path) -> bool:
+    """Current means it exists and no input is newer."""
+    return output.exists() and all(
+        path.stat().st_mtime_ns <= output.stat().st_mtime_ns for path in inputs
+    )
 
 
 def replace_rejected(run_dir: Path, stage: str, items: Sequence[RejectedSample]) -> None:
@@ -33,23 +42,30 @@ def replace_rejected(run_dir: Path, stage: str, items: Sequence[RejectedSample])
     write_jsonl(path, [*others, *items])
 
 
-class Progress:
-    """Units a stage finished, kept in a file beside the run so an interrupted stage can resume."""
+class Progress(Generic[Unit]):
+    """Units a stage finished, kept in a file beside its output so an interrupted stage can resume.
 
-    def __init__(self, run_dir: Path, stage: str, *inputs: Path, force: bool) -> None:
-        self.path = run_dir / f"{stage}.progress.jsonl"
-        stale = self.path.exists() and any(
-            path.stat().st_mtime_ns > self.path.stat().st_mtime_ns for path in inputs
-        )
+    A unit is one record of type `unit`; `key` names the unit it finishes.
+    """
+
+    def __init__(
+        self,
+        directory: Path,
+        stage: str,
+        *inputs: Path,
+        force: bool,
+        unit: type[Unit],
+        key: Callable[[Unit], str],
+    ) -> None:
+        self.path = directory / f"{stage}.progress.jsonl"
+        stale = self.path.exists() and not is_current(self.path, *inputs)
         if force or stale:
             self.path.unlink(missing_ok=True)
         self.done = (
-            {unit.key: unit for unit in read_jsonl(self.path, ProgressUnit)}
-            if self.path.exists()
-            else {}
+            {key(item): item for item in read_jsonl(self.path, unit)} if self.path.exists() else {}
         )
 
-    def add(self, unit: ProgressUnit) -> None:
+    def add(self, unit: Unit) -> None:
         with self.path.open("a") as handle:
             handle.write(unit.model_dump_json() + "\n")
 

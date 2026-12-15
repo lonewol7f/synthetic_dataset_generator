@@ -22,13 +22,14 @@ def files(tmp_path: Path, host: str, sample_type: str = "factual") -> tuple[Path
     return write_inputs(tmp_path, [sample(1, sample_type), sample(2)], local_config(host))
 
 
-def run_score(*paths: Path) -> tuple[int, list[str]]:
-    result = CliRunner().invoke(app, ["score", *map(str, paths[:2]), "--config", str(paths[2])])
+def run_score(*paths: Path, flags: tuple[str, ...] = ()) -> tuple[int, list[str]]:
+    args = ["score", *map(str, paths[:2]), "--config", str(paths[2]), *flags]
+    result = CliRunner().invoke(app, args)
     return result.exit_code, result.output.splitlines()
 
 
-def invoke(*paths: Path) -> tuple[int, list[str]]:
-    code, lines = run_score(*paths)
+def invoke(*paths: Path, flags: tuple[str, ...] = ()) -> tuple[int, list[str]]:
+    code, lines = run_score(*paths, flags=flags)
     return code, [" ".join(line.split()) for line in lines]
 
 
@@ -113,6 +114,19 @@ def test_a_benchmark_where_every_sample_has_no_verdict_prints_a_result_and_exits
     assert code == 0
     assert lines[-1] == "overall 0/0 0% missing: 0 no verdict: 2"
     assert [v["raw_text"] for v in saved_verdicts(tmp_path)] == ["not json", "not json"]
+
+
+def test_force_judges_every_sample_again_and_a_plain_second_call_does_not(tmp_path: Path) -> None:
+    with serve({"message": {"content": verdict(True)}}) as server:
+        paths = files(tmp_path, f"http://127.0.0.1:{server.server_port}")
+        _, first = invoke(*paths)
+
+        _, second = invoke(*paths)
+        assert len(server.requests) == 2
+        code, forced = invoke(*paths, flags=("--force",))
+
+    assert (code, len(server.requests)) == (0, 4)
+    assert first == second == forced
 
 
 def test_a_mistake_in_the_answers_file_is_one_clean_line_and_exit_1(tmp_path: Path) -> None:

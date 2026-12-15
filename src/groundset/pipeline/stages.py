@@ -10,10 +10,10 @@ from groundset.pipeline.dedup import dedup as dedup_samples
 from groundset.pipeline.export import OUTPUTS, to_exported, write_export
 from groundset.pipeline.generate import generate_samples
 from groundset.pipeline.judge import judge_samples
-from groundset.pipeline.records import Chunk, JudgedSample, Sample
+from groundset.pipeline.records import Chunk, JudgedSample, ProgressUnit, Sample
 from groundset.pipeline.review import REVIEWS, load_decisions, review_rejections
 from groundset.pipeline.seeds import load_seeds
-from groundset.pipeline.store import Progress, read_jsonl, replace_rejected, write_jsonl
+from groundset.pipeline.store import Progress, is_current, read_jsonl, replace_rejected, write_jsonl
 
 CONFIG = "config.yaml"
 CHUNKS = "chunks.jsonl"
@@ -42,12 +42,13 @@ def load_run_config(run_dir: Path) -> Config:
     return load_config(run_dir / CONFIG)
 
 
+def _unit_key(unit: ProgressUnit) -> str:
+    return unit.key
+
+
 def _is_current(run_dir: Path, output: str | Path, *inputs: str | Path) -> bool:
     """Current means it exists and no input is newer, so forcing one stage reruns the later ones."""
-    target = run_dir / output
-    if not target.exists():
-        return False
-    return all((run_dir / name).stat().st_mtime_ns <= target.stat().st_mtime_ns for name in inputs)
+    return is_current(run_dir / output, *(run_dir / name for name in inputs))
 
 
 def _reviewed_since(run_dir: Path, output: Path) -> bool:
@@ -74,7 +75,9 @@ def generate(config: Config, client: ModelClient, run_dir: Path, *, force: bool 
         return False
     require(run_dir, CHUNKS, "ingest")
     chunks = read_jsonl(run_dir / CHUNKS, Chunk)
-    progress = Progress(run_dir, "generate", run_dir / CHUNKS, force=force)
+    progress = Progress(
+        run_dir, "generate", run_dir / CHUNKS, force=force, unit=ProgressUnit, key=_unit_key
+    )
     samples, rejected = generate_samples(
         chunks, client, config, load_seeds(config.seed_file), progress.done, progress.add
     )
@@ -103,7 +106,9 @@ def judge(config: Config, client: ModelClient, run_dir: Path, *, force: bool = F
     require(run_dir, DEDUPED, "dedup")
     chunks = read_jsonl(run_dir / CHUNKS, Chunk)
     samples = read_jsonl(run_dir / DEDUPED, Sample)
-    progress = Progress(run_dir, "judge", run_dir / DEDUPED, force=force)
+    progress = Progress(
+        run_dir, "judge", run_dir / DEDUPED, force=force, unit=ProgressUnit, key=_unit_key
+    )
     judged, rejected = judge_samples(samples, chunks, client, config, progress.done, progress.add)
     replace_rejected(run_dir, "judge", rejected)
     replace_rejected(run_dir, "review", [])  # about the old verdicts; export writes them again

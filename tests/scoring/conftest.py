@@ -32,7 +32,7 @@ def verdict(correct: bool) -> str:
 def saved_verdicts(tmp_path: Path) -> list[dict[str, object]]:
     """The records `score` saved beside the answers file in `tmp_path`."""
     path = tmp_path / "answers.score" / "verdicts.jsonl"
-    return [json.loads(line) for line in path.read_text().splitlines()]
+    return [json.loads(line) for line in path.read_text().split("\n") if line]
 
 
 def write_inputs(

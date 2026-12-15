@@ -29,6 +29,12 @@ def verdict(correct: bool) -> str:
     return json.dumps({"rationale": "because", "verdict": "correct" if correct else "not_correct"})
 
 
+def saved_verdicts(tmp_path: Path) -> list[dict[str, object]]:
+    """The records `score` saved beside the answers file in `tmp_path`."""
+    path = tmp_path / "answers.score" / "verdicts.jsonl"
+    return [json.loads(line) for line in path.read_text().splitlines()]
+
+
 def write_inputs(
     tmp_path: Path, samples: list[ExportedSample], config: str = CONFIG
 ) -> tuple[Path, Path, Path]:

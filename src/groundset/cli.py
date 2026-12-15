@@ -18,7 +18,7 @@ from groundset.pipeline.runner import NoSourcesError, find_sources, new_run_dir,
 from groundset.pipeline.seeds import SeedError
 from groundset.pipeline.stages import JUDGED, MissingInputError, require
 from groundset.review.launch import PORT, UntrustedRunDirError, launch
-from groundset.scoring.score import UnsupportedScoreError, score
+from groundset.scoring.score import Tally, UnsupportedScoreError, score
 from groundset.terminal.confirm import ask_before_sending
 
 app = typer.Typer(
@@ -78,6 +78,11 @@ def _gate(
     typer.echo(f"This run makes up to about {plan.calls} model calls and ~{plan.tokens} tokens")
     typer.echo("(a rough estimate; retries are not counted). Text from your documents is sent to:")
     ask_before_sending(plan.remote, yes=yes, trust_config=trust_config)
+
+
+def _fraction(tally: Tally, widths: tuple[int, int]) -> str:
+    """Correct right-aligned and total left-aligned around the slash, so slashes line up."""
+    return f"{tally.correct:>{widths[0]}}/{tally.counted:<{widths[1]}}  {tally.share:>4.0%}"
 
 
 def _export_formats(names: list[str] | None) -> list[ExportFormat] | None:
@@ -162,7 +167,12 @@ def score_command(
         client = build_client(load_config(config).judge)
         result = score(benchmark, answers, config, client, out=out)
     typer.echo(f"Correct answers (judge: {printable(result.judge_model)})")
-    typer.echo(f"  overall  {result.correct}/{result.total} {result.share:>4.0%}")
+    overall = result.overall
+    widths = (max(2, len(str(overall.correct))), max(2, len(str(overall.counted))))
+    for name, tally in result.by_type.items():
+        typer.echo(f"  {name:<13} {_fraction(tally, widths)}")
+    counts = f"missing: {overall.missing}  no verdict: {overall.no_verdict}"
+    typer.echo(f"  {'overall':<13} {_fraction(overall, widths)}   {counts}")
 
 
 @app.command("review")

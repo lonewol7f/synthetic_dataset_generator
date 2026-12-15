@@ -9,8 +9,8 @@ from groundset.models.budget import MaxCallsReached
 from groundset.models.client import ModelClient
 from groundset.models.stub import StubBackend
 from groundset.pipeline.records import ExportedSample
-from groundset.scoring.score import AnswerReply, UnsupportedScoreError
-from tests.scoring.conftest import CONFIG, sample, verdict, write_inputs
+from groundset.scoring.score import AnswerReply, Tally, UnsupportedScoreError
+from tests.scoring.conftest import CONFIG, sample, saved_verdicts, verdict, write_inputs
 
 
 class Setup:
@@ -30,10 +30,9 @@ def test_the_result_counts_correct_answers_and_one_verdict_is_saved_per_sample(
 
     result, _ = setup.run([verdict(True), verdict(False)])
 
-    assert (result.correct, result.total) == (1, 2)
-    path = tmp_path / "answers.score" / "verdicts.jsonl"
-    saved = [json.loads(line) for line in path.read_text().splitlines()]
-    shared = {"rationale": "because", "judge_model": "stub"}
+    assert result.overall == Tally(correct=1, not_correct=1)
+    saved = saved_verdicts(tmp_path)
+    shared = {"rationale": "because", "judge_model": "stub", "raw_text": None}
     shared["rubric_version"] = "answer_verdict_factual_reasoning.v1"
     assert saved == [
         {"id": "s1", "sample_type": "factual", "pipeline_answer": "Pipeline s1"}
@@ -90,13 +89,37 @@ def test_max_calls_stops_scoring(tmp_path: Path) -> None:
 
 
 @pytest.mark.parametrize("sample_type", ["false_premise", "unanswerable"])
-def test_a_benchmark_with_other_sample_types_is_refused_before_any_call(
-    tmp_path: Path, sample_type: str
-) -> None:
-    setup = Setup(tmp_path, [sample(1), sample(2, sample_type)])
+def test_each_sample_type_is_judged_with_its_own_rubric(tmp_path: Path, sample_type: str) -> None:
+    setup = Setup(tmp_path, [sample(1, sample_type)])
 
-    with pytest.raises(UnsupportedScoreError, match=sample_type):
-        setup.run([verdict(True)])
+    setup.run([verdict(False)])
+
+    (saved,) = saved_verdicts(tmp_path)
+    assert saved["rubric_version"] == f"answer_verdict_{sample_type}.v1"
+    assert saved["verdict"] == "not_correct"
+
+
+def test_a_sample_without_an_answer_or_with_a_blank_one_is_saved_as_missing_with_no_call(
+    tmp_path: Path,
+) -> None:
+    setup = Setup(tmp_path, [sample(1), sample(2)])
+    blank = {"id": "s2", "question": "Question 2?", "answer": "  "}
+    setup.answers.write_text(json.dumps(blank) + "\n")
+
+    setup.run([])
+
+    saved = saved_verdicts(tmp_path)
+    assert [(v["id"], v["verdict"]) for v in saved] == [("s1", "missing"), ("s2", "missing")]
+
+
+def test_a_reply_invalid_twice_is_saved_as_no_verdict_with_its_raw_text(tmp_path: Path) -> None:
+    setup = Setup(tmp_path, [sample(1), sample(2)])
+
+    setup.run(["first nonsense", "second nonsense", verdict(True)])
+
+    saved = saved_verdicts(tmp_path)
+    assert [v["verdict"] for v in saved] == ["no_verdict", "correct"]
+    assert saved[0]["raw_text"] == "second nonsense"
 
 
 def test_a_judge_that_is_not_local_ollama_is_refused_before_any_call(tmp_path: Path) -> None:
@@ -107,5 +130,27 @@ def test_a_judge_that_is_not_local_ollama_is_refused_before_any_call(tmp_path: P
         setup.run([])
 
 
-def test_the_share_of_an_empty_benchmark_is_zero_and_otherwise_correct_over_total() -> None:
-    assert ScoreResult(judge_model="j", correct=0, total=0).share == 0.0
+def test_the_result_tallies_each_type_present_and_the_overall_adds_them_up(tmp_path: Path) -> None:
+    samples = [sample(1), sample(2), sample(3, "false_premise"), sample(4, "unanswerable")]
+    setup = Setup(tmp_path, samples)
+    setup.answers.write_text(
+        "\n".join(
+            json.dumps({"id": s.id, "question": s.question, "answer": "a"})
+            for s in (samples[0], samples[1], samples[3])
+        )
+    )
+
+    result, _ = setup.run([verdict(True), verdict(False), "bad", "worse"])
+
+    assert result.by_type == {
+        "factual": Tally(correct=1, not_correct=1),
+        "false_premise": Tally(missing=1),
+        "unanswerable": Tally(no_verdict=1),
+    }
+    assert result.overall == Tally(correct=1, not_correct=1, missing=1, no_verdict=1)
+
+
+def test_the_share_is_correct_over_all_but_no_verdict_and_zero_when_nothing_counts() -> None:
+    assert Tally().share == 0.0
+    assert Tally(no_verdict=3).share == 0.0
+    assert Tally(correct=1, not_correct=1, missing=2, no_verdict=5).share == 0.25

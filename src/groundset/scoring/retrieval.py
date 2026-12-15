@@ -2,7 +2,7 @@
 
 import re
 
-SEQUENCE = 5
+WORDS_PER_SEQUENCE = 5
 
 
 def _words(text: str) -> list[str]:
@@ -10,14 +10,16 @@ def _words(text: str) -> list[str]:
 
 
 def _sequences(words: list[str]) -> set[tuple[str, ...]]:
-    return {tuple(words[i : i + SEQUENCE]) for i in range(len(words) - SEQUENCE + 1)}
+    return {
+        tuple(words[i : i + WORDS_PER_SEQUENCE]) for i in range(len(words) - WORDS_PER_SEQUENCE + 1)
+    }
 
 
 def _matches(passage: str, chunk: str, overlap: float) -> bool:
     shorter, longer = sorted((_words(passage), _words(chunk)), key=len)
     if not shorter:  # an empty sequence is "contained" in everything
         return False
-    if len(shorter) < SEQUENCE:  # whole words: "art" is not in "party"
+    if len(shorter) < WORDS_PER_SEQUENCE:  # whole words: "art" is not in "party"
         return f" {' '.join(shorter)} " in f" {' '.join(longer)} "
     sequences = _sequences(shorter)
     return len(sequences & _sequences(longer)) / len(sequences) >= overlap

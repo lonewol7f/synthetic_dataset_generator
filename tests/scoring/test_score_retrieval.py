@@ -41,7 +41,7 @@ def figures(result: ScoreResult) -> tuple[int, int, int, int]:
     """Retrieved, total, wrong answers with the source text, wrong answers without it."""
     found = result.retrieval
     assert found is not None
-    return found.retrieved, found.total, found.wrong_with, found.wrong_without
+    return found.retrieved, found.total, found.wrong_with_source, found.wrong_without_source
 
 
 def found(tmp_path: Path, passages: list[str], chunk: str = CHUNK) -> bool:

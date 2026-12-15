@@ -28,7 +28,10 @@ def run_score(
 ) -> tuple[int, list[str]]:
     args = ["score", *map(str, paths[:2]), "--config", str(paths[2]), *flags]
     result = CliRunner().invoke(app, args, input=user_input)
-    return result.exit_code, result.output.splitlines()
+    lines = result.output.splitlines()
+    if lines and lines[-1].startswith("Failures: "):  # checked by its own test
+        lines.pop()
+    return result.exit_code, lines
 
 
 def invoke(*paths: Path, flags: tuple[str, ...] = ()) -> tuple[int, list[str]]:
@@ -307,3 +310,15 @@ def test_a_mistake_in_the_answers_file_comes_before_the_question(
     assert code == 1
     assert len(lines) == 1
     assert lines[0].startswith("Answers file line 1 ")
+
+
+def test_the_last_line_names_the_failures_file_it_wrote(tmp_path: Path) -> None:
+    with serve({"message": {"content": verdict(False)}}) as server:
+        benchmark, answers, config = files(tmp_path, f"http://127.0.0.1:{server.server_port}")
+        args = ["score", str(benchmark), str(answers), "--config", str(config)]
+
+        result = CliRunner().invoke(app, args)
+
+    path = tmp_path / "answers.score" / "failures.md"
+    assert result.output.splitlines()[-1] == f"Failures: {path}"
+    assert "Question 1?" in path.read_text()

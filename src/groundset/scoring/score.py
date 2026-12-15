@@ -12,9 +12,11 @@ from groundset.models.budget import CallBudget, MaxCallsReached
 from groundset.models.client import InvalidOutput, ModelClient
 from groundset.pipeline.estimate import Estimate, estimate_scoring
 from groundset.pipeline.records import ExportedSample, SampleType
-from groundset.pipeline.store import Progress, is_current, read_jsonl, write_jsonl
+from groundset.pipeline.store import Progress, is_current, read_jsonl, write_jsonl, write_text
 from groundset.prompts import fill
+from groundset.scoring.failures import FAILURES, failures_markdown
 from groundset.scoring.inputs import PipelineAnswer, read_answers, read_benchmark
+from groundset.scoring.records import AnswerVerdict
 from groundset.scoring.retrieval import found_in
 
 VERDICTS = "verdicts.jsonl"
@@ -33,19 +35,6 @@ class AnswerReply(BaseModel):
 
     rationale: str
     verdict: Literal["correct", "not_correct"]
-
-
-class AnswerVerdict(BaseModel):
-    """`missing` and `no_verdict` are not the judge's: no answer was given, or no valid reply."""
-
-    id: str
-    sample_type: SampleType
-    pipeline_answer: str
-    verdict: Literal["correct", "not_correct", "missing", "no_verdict"]
-    rationale: str = ""
-    judge_model: str
-    rubric_version: str
-    raw_text: str | None = None
 
 
 class Tally(BaseModel):
@@ -69,8 +58,8 @@ class Retrieval(BaseModel):
 
     retrieved: int = 0
     total: int = 0
-    wrong_with: int = 0
-    wrong_without: int = 0
+    wrong_with_source: int = 0
+    wrong_without_source: int = 0
 
     @property
     def share(self) -> float:
@@ -81,6 +70,7 @@ class ScoreResult(BaseModel):
     judge_model: str
     by_type: dict[SampleType, Tally]
     retrieval: Retrieval | None = None
+    failures_path: Path
 
     @property
     def overall(self) -> Tally:
@@ -176,9 +166,9 @@ def _retrieval(
         saved = verdict_by_id.get(sample.id)  # old saved verdicts can lack a sample
         if saved is not None and saved.verdict == "not_correct":
             if found:
-                figures.wrong_with += 1
+                figures.wrong_with_source += 1
             else:
-                figures.wrong_without += 1
+                figures.wrong_without_source += 1
     return figures
 
 
@@ -194,6 +184,8 @@ def score(
 ) -> ScoreResult:
     """Write one verdict per benchmark sample to `verdicts.jsonl`.
 
+    `failures.md` lists the wrong and missing answers; it is rewritten on every call and
+    removed with the old verdicts, so an old one never stands for a current score.
     Each verdict is saved as it is made, so a second call judges only the samples without one.
     A finished score makes no calls. When the benchmark, the answers or the config file is
     newer than the saved verdicts, or `force` is set, every sample is judged again.
@@ -219,6 +211,7 @@ def score(
             before_model_calls(plan)
         out_dir.mkdir(parents=True, exist_ok=True)
         (out_dir / VERDICTS).unlink(missing_ok=True)  # old ones must not pass for finished
+        (out_dir / FAILURES).unlink(missing_ok=True)
         progress = Progress(
             out_dir, STAGE, *inputs, force=force, unit=AnswerVerdict, key=_verdict_id
         )
@@ -234,6 +227,7 @@ def score(
             ) from err
         write_jsonl(out_dir / VERDICTS, verdicts)
         progress.finish()
+    write_text(out_dir / FAILURES, failures_markdown(samples, verdicts))  # a finished score too
     counts: dict[SampleType, Counter[str]] = {}
     for v in verdicts:
         counts.setdefault(v.sample_type, Counter())[v.verdict] += 1
@@ -244,4 +238,5 @@ def score(
         judge_model=", ".join(judges) or client.model,
         by_type=by_type,
         retrieval=_retrieval(samples, answers_by_id, verdicts, loaded.retrieval_overlap),
+        failures_path=out_dir / FAILURES,
     )

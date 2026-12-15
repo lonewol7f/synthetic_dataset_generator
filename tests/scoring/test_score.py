@@ -258,11 +258,12 @@ def test_answers_with_line_separator_characters_resume_and_reload(tmp_path: Path
     second, backend = setup.run([])
 
     assert backend.prompts == []
-    assert (
-        second
-        == first
-        == ScoreResult(judge_model="stub", by_type={"factual": Tally(correct=1, not_correct=1)})
+    expected = ScoreResult(
+        judge_model="stub",
+        by_type={"factual": Tally(correct=1, not_correct=1)},
+        failures_path=tmp_path / "answers.score" / "failures.md",
     )
+    assert second == first == expected
     assert [v["pipeline_answer"] for v in saved_verdicts(tmp_path)] == [odd, odd]
 
 

@@ -13,12 +13,16 @@ Unit = TypeVar("Unit", bound=BaseModel)
 REJECTED = "rejected.jsonl"
 
 
-def write_jsonl(path: Path, items: Sequence[BaseModel]) -> None:
+def write_text(path: Path, text: str) -> None:
     """Write through a temporary file, so an interrupted write never leaves a partial output."""
     path.parent.mkdir(parents=True, exist_ok=True)
     temp = path.with_suffix(path.suffix + ".tmp")
-    temp.write_text("".join(item.model_dump_json() + "\n" for item in items))
+    temp.write_text(text)
     os.replace(temp, path)
+
+
+def write_jsonl(path: Path, items: Sequence[BaseModel]) -> None:
+    write_text(path, "".join(item.model_dump_json() + "\n" for item in items))
 
 
 def read_jsonl(path: Path, model: type[Model]) -> list[Model]:

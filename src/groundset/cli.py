@@ -197,9 +197,10 @@ def score_command(
     if (found := result.retrieval) is not None:
         typer.echo(f"Source text retrieved: {found.retrieved}/{found.total} ({found.share:.0%})")
         typer.echo(
-            f"  Wrong answers with the source text: {found.wrong_with}, "
-            f"without it: {found.wrong_without}"
+            f"  Wrong answers with the source text: {found.wrong_with_source}, "
+            f"without it: {found.wrong_without_source}"
         )
+    typer.echo(f"Failures: {printable(str(result.failures_path))}")
 
 
 @app.command("review")

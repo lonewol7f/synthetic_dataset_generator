@@ -18,6 +18,7 @@ from groundset.pipeline.runner import NoSourcesError, find_sources, new_run_dir,
 from groundset.pipeline.seeds import SeedError
 from groundset.pipeline.stages import JUDGED, MissingInputError, require
 from groundset.review.launch import PORT, UntrustedRunDirError, launch
+from groundset.scoring.score import UnsupportedScoreError, score
 from groundset.terminal.confirm import ask_before_sending
 
 app = typer.Typer(
@@ -53,6 +54,7 @@ def _friendly_errors() -> Iterator[None]:
         MaxCallsReached,
         MissingExtraError,
         UntrustedRunDirError,
+        UnsupportedScoreError,
     ) as err:
         # Only these two are laid out over several lines; a newline elsewhere came from outside.
         multiline = isinstance(err, ConfigError | SeedError)
@@ -144,6 +146,23 @@ def judge_command(
         _gate(loaded, run_dir, {"judge"}, yes=yes, trust_config=trust_config)
         client = build_client(loaded.judge).with_budget(CallBudget(loaded.max_calls))
         _report("judge", stages.judge(loaded, client, run_dir, force=force))
+
+
+@app.command("score")
+def score_command(
+    benchmark: Annotated[Path, typer.Argument(help="Benchmark JSONL export.")],
+    answers: Annotated[
+        Path, typer.Argument(help="JSONL of pipeline answers: id, question, answer.")
+    ],
+    config: ConfigOpt = Path("groundset.yaml"),
+    out: Annotated[Path | None, typer.Option(help="Output folder, default ANSWERS.score.")] = None,
+) -> None:
+    """Mark a pipeline's answers against a benchmark with the judge model."""
+    with _friendly_errors():
+        client = build_client(load_config(config).judge)
+        result = score(benchmark, answers, config, client, out=out)
+    typer.echo(f"Correct answers (judge: {printable(result.judge_model)})")
+    typer.echo(f"  overall  {result.correct}/{result.total} {result.share:>4.0%}")
 
 
 @app.command("review")

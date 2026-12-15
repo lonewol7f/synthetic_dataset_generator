@@ -73,5 +73,12 @@ A sample with a known right verdict, good or bad, used to measure how often the 
 _Avoid_: Test case, ground truth
 
 **Judge model**:
-The model that scores samples against their chunk. Ideally a different model from the generator model.
+The model that scores samples against their chunk. Ideally a different model from the generator model. It also compares pipeline answers with gold answers.
 _Avoid_: Evaluator, grader, critic
+
+**Pipeline answer**:
+What the user's RAG pipeline answered to one sample's question.
+_Avoid_: Prediction, response, output
+
+**Answer verdict**:
+The judge model's correct or not correct for one pipeline answer, with its reason. Not a Review decision, and not an Eval label.

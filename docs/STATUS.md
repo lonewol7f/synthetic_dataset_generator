@@ -2,6 +2,10 @@
 
 Newest first. Add a few lines at the top after each change: what was done, what's next, anything blocking.
 
+## 2026-12-15
+
+- **Done (groundset-score, first slice):** `groundset score BENCHMARK ANSWERS [--config] [--out]` and `groundset.score` mark factual and reasoning answers with the new rubric `answer_verdict_factual_reasoning.v1`, write `verdicts.jsonl` (to `ANSWERS.score/` by default) and print the overall `correct/total`. `pipeline_answer` joins the fenced closing tags. Temporary refusals, each a one-line error before any call: a benchmark with false-premise or unanswerable samples, and a judge that is not Ollama on this computer. Not yet: other rubrics, missing answers, input checks, resume, the cost gate, retrieval, `failures.md`. The new rubric still needs a hand check with the real judge model.
+
 ## 2026-12-10
 
 - **Fixed (no ticket, found by CI):** on Linux, a review decision saved within a few milliseconds of an export could be ignored by the next one, because both files got the same timestamp.

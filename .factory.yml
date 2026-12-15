@@ -1,0 +1,27 @@
+# The factory's settings for this repo. Commit it; .factory.yml is protected, so no agent can edit it.
+# `factory config validate` checks it against schemas/factory-config.schema.json in the forge plugin.
+
+checks:                       # factory runs every one in the ticket's worktree; all must pass
+  lint: uv run --frozen --all-extras ruff check . && uv run --frozen --all-extras ruff format --check .
+  types: uv run --frozen --all-extras mypy
+  tests: uv run --frozen --all-extras pytest -q
+protected:                    # no agent may edit these
+  - Makefile
+  - .github/
+  - .factory.yml
+  - .claude/                  # agents, skills, settings, hooks
+  - eval/
+  - docs/ml/
+protection: github            # github: a ruleset guards the default branch | local: a pre-push hook in this clone
+limits:
+  tickets_per_spec: 8
+  parallel_tickets: 2         # raise to 3 after measuring conflicts
+  max_active_agents: 4
+  review_rounds: 2
+  security_rounds: 2
+  agent_max_turns: 40
+  retries: 1
+  command_timeout_minutes: 20
+  diff_lines_per_ticket: 400
+  wall_clock_hours: 6
+lanes: [python]               # python | web | ml | swift

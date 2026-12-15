@@ -15,6 +15,7 @@ from groundset.pipeline.records import ExportedSample, SampleType
 from groundset.pipeline.store import Progress, is_current, read_jsonl, write_jsonl
 from groundset.prompts import fill
 from groundset.scoring.inputs import PipelineAnswer, read_answers, read_benchmark
+from groundset.scoring.retrieval import found_in
 
 VERDICTS = "verdicts.jsonl"
 STAGE = "score"
@@ -63,9 +64,23 @@ class Tally(BaseModel):
         return self.correct / self.counted if self.counted else 0.0
 
 
+class Retrieval(BaseModel):
+    """How often the pipeline retrieved the source text, over the lines that gave `retrieved`."""
+
+    retrieved: int = 0
+    total: int = 0
+    wrong_with: int = 0
+    wrong_without: int = 0
+
+    @property
+    def share(self) -> float:
+        return self.retrieved / self.total if self.total else 0.0
+
+
 class ScoreResult(BaseModel):
     judge_model: str
     by_type: dict[SampleType, Tally]
+    retrieval: Retrieval | None = None
 
     @property
     def overall(self) -> Tally:
@@ -140,6 +155,33 @@ def _judge_all(
     return verdicts
 
 
+def _retrieval(
+    samples: list[ExportedSample],
+    answers: dict[str, PipelineAnswer],
+    verdicts: list[AnswerVerdict],
+    overlap: float,
+) -> Retrieval | None:
+    """Count over the answers lines that give `retrieved`; `None` when no line does."""
+    if all(given.retrieved is None for given in answers.values()):
+        return None
+    verdict_by_id = {v.id: v for v in verdicts}
+    figures = Retrieval()
+    for sample in samples:
+        given = answers.get(sample.id)
+        if given is None or given.retrieved is None or sample.sample_type == "unanswerable":
+            continue
+        found = found_in(given.retrieved, sample.chunk_text, overlap)
+        figures.total += 1
+        figures.retrieved += found
+        saved = verdict_by_id.get(sample.id)  # old saved verdicts can lack a sample
+        if saved is not None and saved.verdict == "not_correct":
+            if found:
+                figures.wrong_with += 1
+            else:
+                figures.wrong_without += 1
+    return figures
+
+
 def score(
     benchmark: Path,
     answers: Path,
@@ -198,4 +240,8 @@ def score(
     by_type = {name: Tally(**counts[name]) for name in get_args(SampleType) if name in counts}
     # A missing answer was not judged; with no model-made verdict the current judge is named.
     judges = dict.fromkeys(v.judge_model for v in verdicts if v.verdict != "missing")
-    return ScoreResult(judge_model=", ".join(judges) or client.model, by_type=by_type)
+    return ScoreResult(
+        judge_model=", ".join(judges) or client.model,
+        by_type=by_type,
+        retrieval=_retrieval(samples, answers_by_id, verdicts, loaded.retrieval_overlap),
+    )

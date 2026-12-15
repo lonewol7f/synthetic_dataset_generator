@@ -2,7 +2,7 @@
 
 from pathlib import Path
 
-from pydantic import BaseModel, ConfigDict, ValidationError
+from pydantic import BaseModel, ConfigDict, ValidationError, field_validator
 
 from groundset.pipeline.records import ExportedSample
 
@@ -20,6 +20,15 @@ class PipelineAnswer(BaseModel):
     id: str
     question: str
     answer: str
+    retrieved: list[str] | None = None  # None: the line has no `retrieved`; `[]`: nothing found
+
+    @field_validator("retrieved", mode="before")
+    @classmethod
+    def _not_null(cls, value: object) -> object:
+        """A JSON null is not "no field": absent and null mean different things."""
+        if value is None:
+            raise ValueError("retrieved is null")
+        return value
 
 
 def _numbered_lines(path: Path) -> list[tuple[int, str]]:
@@ -38,9 +47,17 @@ def _shape_problem(error: ValidationError) -> str:
     if kind == "missing":
         return f"has no {field!r}. Each line needs id, question and answer"
     if kind == "extra_forbidden":
-        return f"has the unknown field {field!r}. Remove it; the fields are id, question and answer"
+        return (
+            f"has the unknown field {field!r}. Remove it; the fields are id, question, "
+            "answer and retrieved"
+        )
     if field is None:
         return "is not a JSON object. Write one JSON object per line"
+    if field == "retrieved":  # the location can run on into the list, as in ('retrieved', 1)
+        return (
+            "has a 'retrieved' that is not a list of strings. Write it as a JSON list of "
+            "strings, [] for none, or leave the field out"
+        )
     return f"has a {field!r} that is not text. Write it as a JSON string"
 
 

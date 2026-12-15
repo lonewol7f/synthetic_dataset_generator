@@ -68,6 +68,23 @@ def test_max_calls_must_be_positive(tmp_path: Path) -> None:
         load_config(path)
 
 
+def test_retrieval_overlap_defaults_to_half_so_a_config_without_it_still_loads(
+    tmp_path: Path,
+) -> None:
+    path = tmp_path / "config.yaml"
+    path.write_text(VALID)
+    assert load_config(path).retrieval_overlap == 0.5
+
+
+@pytest.mark.parametrize("value", ["0", "1.5"])
+def test_retrieval_overlap_must_be_above_0_and_at_most_1(tmp_path: Path, value: str) -> None:
+    path = tmp_path / "config.yaml"
+    path.write_text(VALID + f"retrieval_overlap: {value}\n")
+
+    with pytest.raises(ConfigError, match="retrieval_overlap"):
+        load_config(path)
+
+
 def test_think_is_only_for_ollama_models(tmp_path: Path) -> None:
     path = tmp_path / "config.yaml"
     path.write_text(

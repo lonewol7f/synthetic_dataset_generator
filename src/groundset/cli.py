@@ -163,7 +163,11 @@ def judge_command(
 def score_command(
     benchmark: Annotated[Path, typer.Argument(help="Benchmark JSONL export.")],
     answers: Annotated[
-        Path, typer.Argument(help="JSONL of pipeline answers: id, question, answer.")
+        Path,
+        typer.Argument(
+            help="JSONL of pipeline answers: id, question, answer and, optionally, retrieved "
+            "(a list of passage strings)."
+        ),
     ],
     config: ConfigOpt = Path("groundset.yaml"),
     out: Annotated[Path | None, typer.Option(help="Output folder, default ANSWERS.score.")] = None,
@@ -190,6 +194,12 @@ def score_command(
         typer.echo(f"  {name:<13} {_fraction(tally, widths)}")
     counts = f"missing: {overall.missing}  no verdict: {overall.no_verdict}"
     typer.echo(f"  {'overall':<13} {_fraction(overall, widths)}   {counts}")
+    if (found := result.retrieval) is not None:
+        typer.echo(f"Source text retrieved: {found.retrieved}/{found.total} ({found.share:.0%})")
+        typer.echo(
+            f"  Wrong answers with the source text: {found.wrong_with}, "
+            f"without it: {found.wrong_without}"
+        )
 
 
 @app.command("review")

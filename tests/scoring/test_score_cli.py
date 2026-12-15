@@ -119,6 +119,47 @@ def test_a_benchmark_where_every_sample_has_no_verdict_prints_a_result_and_exits
     assert [v["raw_text"] for v in saved_verdicts(tmp_path)] == ["not json", "not json"]
 
 
+def with_retrieved(answers: Path, passages: list[list[str] | None]) -> None:
+    """Give each answers line its `retrieved` list; None leaves the field out."""
+    lines = [json.loads(line) for line in answers.read_text().splitlines()]
+    for line, found in zip(lines, passages, strict=True):
+        if found is not None:
+            line["retrieved"] = found
+    answers.write_text("\n".join(json.dumps(line) for line in lines) + "\n")
+
+
+def test_the_retrieval_lines_follow_the_overall_line_as_the_spec_lays_them_out(
+    tmp_path: Path,
+) -> None:
+    with serve({"message": {"content": verdict(False)}}) as server:
+        paths = files(tmp_path, f"http://127.0.0.1:{server.server_port}")
+        with_retrieved(paths[1], [["chunk text 1"], ["chunk text 2"]])
+
+        code, lines = run_score(*paths)
+
+    assert code == 0
+    assert lines[-2:] == [
+        "Source text retrieved: 2/2 (100%)",
+        "  Wrong answers with the source text: 2, without it: 0",
+    ]
+
+
+def test_the_field_on_unanswerable_samples_only_prints_zero_of_zero_without_dividing(
+    tmp_path: Path,
+) -> None:
+    with serve({"message": {"content": verdict(False)}}) as server:
+        paths = files(tmp_path, f"http://127.0.0.1:{server.server_port}", "unanswerable")
+        with_retrieved(paths[1], [["chunk text 1"], None])
+
+        code, lines = run_score(*paths)
+
+    assert code == 0
+    assert lines[-2:] == [
+        "Source text retrieved: 0/0 (0%)",
+        "  Wrong answers with the source text: 0, without it: 0",
+    ]
+
+
 def test_force_judges_every_sample_again_and_a_plain_second_call_does_not(tmp_path: Path) -> None:
     with serve({"message": {"content": verdict(True)}}) as server:
         paths = files(tmp_path, f"http://127.0.0.1:{server.server_port}")

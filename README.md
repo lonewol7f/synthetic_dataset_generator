@@ -4,7 +4,7 @@
 
 **Turn your documents into a test set for your RAG pipeline, using local models on a laptop.**
 
-You can't tell whether a retrieval pipeline is any good without questions that have known answers, and writing them by hand is slow. groundset reads PDFs and Markdown, writes question-answer pairs grounded in them, has a second model judge each one, lets you review the survivors, and exports a benchmark.
+You can't tell whether a retrieval pipeline is any good without questions that have known answers, and writing them by hand is slow. groundset reads PDFs and Markdown, writes question-answer pairs grounded in them, has a second model judge each one, lets you review the survivors, and exports a benchmark. Then `groundset score` marks your pipeline's answers against it.
 
 It makes four kinds of question, because a pipeline that only gets easy lookups right will still fail its users:
 
@@ -58,6 +58,8 @@ An LLM judge is only useful if you know how often it's wrong, so `make eval` mea
 | [SQuAD 2.0](https://rajpurkar.github.io/SQuAD-explorer/) slice, factual | 119 of 125 (95%) |
 | SQuAD 2.0 slice, unanswerable | 83 of 100 (83%) |
 | Samples labelled by hand (all four types) | 20 of 24 |
+
+These figures measure the rubrics that judge generated samples. They do not cover scores from `groundset score`, which use other rubrics. No agreement figure exists for those yet.
 
 The hand-labelled set is small, so read it as a smoke test. Full history is in [docs/STATUS.md](docs/STATUS.md); data sources are in [eval/SOURCES.md](eval/SOURCES.md).
 
@@ -141,14 +143,15 @@ Stages that already finished are skipped. `--force` on a stage command reruns th
 | `chunk_token_cap` | Maximum chunk size in words (default 400). |
 | `seed_file` | JSONL of seed examples (`question`, `answer`, `sample_type`). They set the style, are never grounding text, and generated samples that duplicate one are dropped. |
 | `export_formats` | `jsonl` (always written), `csv`, `parquet`, `hf`. |
-| `max_calls` | Hard cap on model calls per command. |
+| `max_calls` | Hard cap on model calls per command, `score` included. |
+| `retrieval_overlap` | For `score` with `retrieved` passages: a passage counts as the source text when at least this share of the shorter text's five-word sequences also occur in the longer one. The two texts are the passage and the sample's chunk. Above 0 and at most 1 (default 0.5). |
 | `embedding_model` | Local embedding model for dedup (runs on CPU). It is downloaded once into `~/.cache/groundset`, or `$XDG_CACHE_HOME/groundset`. |
 
 ## Providers and the cost gate
 
 `provider: openai` works with any OpenAI-compatible host, such as OpenAI itself or a hosted open model. Set `host` and put the key in the environment variable named by `api_key_env` (default `OPENAI_API_KEY`); never put the key in the config.
 
-Before the first call to a non-Ollama provider, or to any model on another computer (a `host` that is not `localhost`, `127.0.0.0/8` or `::1`), `run`, `generate` and `judge` print the estimated calls and tokens, the host that will receive your document text and the name of the variable that supplies the key, and ask to continue. The estimate is rough, and the gate lives in the command line only: calling `groundset.run` from Python sends text without asking.
+Before the first call to a non-Ollama provider, or to any model on another computer (a `host` that is not `localhost`, `127.0.0.0/8` or `::1`), `run`, `generate`, `judge` and `score` print the estimated calls and tokens, the host that will receive your document text and the name of the variable that supplies the key, and ask to continue. `score` also sends your pipeline's answers. The estimate is rough, and the gate lives in the command line only: calling `groundset.run` from Python sends text without asking. Calling `groundset.score` from Python sends document text and your pipeline's answers without asking too.
 
 `--yes` skips the question when every such model uses the default key variable and the default host or one on this computer. A custom host or `api_key_env` is asked about even with `--yes`, so check both in a config you did not write. Once you have, `--yes --trust-config` skips the question:
 
@@ -173,6 +176,62 @@ Opens a local app (`http://localhost:8501`, reachable only from this computer un
 ## Export
 
 `groundset export` writes accepted samples as JSONL, CSV, Parquet (extra `parquet`) or a Hugging Face `datasets` folder (extra `hf`, saved locally, nothing is pushed). Each sample carries its source document, chunk id and `meta` with the generator and judge models, prompt and rubric versions, the judge's scores and rationales, and the review decision. In CSV, Parquet and the Hugging Face folder, `meta` is one JSON string column. In CSV only, a cell that starts with `=`, `+`, `-`, `@`, a tab or a carriage return gets a leading `'`, so a spreadsheet shows it as text instead of running it as a formula.
+
+## Score your pipeline
+
+The benchmark is useful once you run your own pipeline on it. Ask your pipeline each question and write its answers to a JSONL file. This example reads the benchmark from the Quick start run. Swap your own pipeline in for `my_pipeline`:
+
+```python
+import json
+
+with open("runs/RUN/export/benchmark.jsonl", encoding="utf-8") as benchmark:
+    with open("answers.jsonl", "w", encoding="utf-8") as answers:
+        for line in benchmark:
+            sample = json.loads(line)
+            answer, passages = my_pipeline(sample["question"])
+            record = {
+                "id": sample["id"],
+                "question": sample["question"],
+                "answer": answer,
+                "retrieved": passages,
+            }
+            answers.write(json.dumps(record) + "\n")
+```
+
+Each line needs `id`, `question` and `answer`. Copy `question` unchanged: `groundset score` refuses an answer whose question differs from the benchmark's. `retrieved` is a list of the passages your pipeline found, as plain strings. It can be left out. If your pipeline retrieved nothing, use `[]`.
+
+Then score the answers. The judge model in the config marks each pipeline answer against the gold answer and the source text. Use the Quick start config, or any other full groundset config, such as the run's own `runs/RUN/config.yaml`. `score` calls only the `judge`, but the file still needs a `generator`:
+
+```bash
+groundset score runs/RUN/export/benchmark.jsonl answers.jsonl --config examples/groundset.yaml
+```
+
+`--config` defaults to `groundset.yaml` in the current folder. The command checks both files before it calls a model, so a mistake costs nothing. It exits 0 whatever the score. A sample with no answer, or a blank one, counts as not correct and costs no call.
+
+The printed result looks like this. The numbers are made up, to show the layout:
+
+```
+Correct answers (judge: qwen3:4b)
+  factual        5/6    83%
+  reasoning      4/6    67%
+  false_premise  3/6    50%
+  unanswerable   5/6    83%
+  overall       17/24   71%   missing: 1  no verdict: 0
+Source text retrieved: 15/18 (83%)
+  Wrong answers with the source text: 3, without it: 2
+Failures: answers.score/failures.md
+```
+
+`missing` counts samples with no answer. `no verdict` counts samples where the judge gave no valid reply twice; they are left out of the percentage. The two `Source text retrieved` lines appear only when at least one answers line has `retrieved`, and they leave out unanswerable samples. `retrieval_overlap` in the [config](#config) sets how much of the text must match.
+
+The output goes in a folder beside the answers file, named after it (`answers.jsonl` gives `answers.score/`). Use `--out` to choose another folder.
+
+- `verdicts.jsonl` has one answer verdict per sample: the sample id and type, the pipeline answer, the verdict, the judge's reason, the judge model and the rubric version.
+- `failures.md` lists the samples that were not correct or had no answer, grouped by sample type, with the question, gold answer, pipeline answer, reason and source document.
+
+An interrupted score continues where it stopped, and a finished one makes no model calls. A newer benchmark, answers file or config file, or `--force`, judges every sample again.
+
+A score is the judge's opinion, not a measurement. To check it, read about 20 verdicts in `verdicts.jsonl`, some of each sample type. Look up each verdict's `id` in `benchmark.jsonl` and compare the pipeline answer with its `question`, `answer` and `chunk_text`. Include verdicts marked `correct`, since `failures.md` does not list those. See whether you agree with the reasons. A match on the source text is not proof that the passage held the answer.
 
 ## Limits
 

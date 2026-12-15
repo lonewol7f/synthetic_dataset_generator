@@ -4,15 +4,16 @@ from collections import Counter
 from pathlib import Path
 from typing import Literal, get_args
 
-from pydantic import BaseModel, ConfigDict
+from pydantic import BaseModel
 
 from groundset.config import load_config
 from groundset.models.budget import CallBudget
 from groundset.models.client import InvalidOutput, ModelClient
 from groundset.pipeline.gate import gated_models
 from groundset.pipeline.records import ExportedSample, SampleType
-from groundset.pipeline.store import read_jsonl, write_jsonl
+from groundset.pipeline.store import write_jsonl
 from groundset.prompts import fill
+from groundset.scoring.inputs import read_answers, read_benchmark
 
 RUBRIC_VERSIONS: dict[str, str] = {
     "factual": "answer_verdict_factual_reasoning.v1",
@@ -24,13 +25,6 @@ RUBRIC_VERSIONS: dict[str, str] = {
 
 class UnsupportedScoreError(Exception):
     """This version of `score` cannot use the judge model yet."""
-
-
-class PipelineAnswer(BaseModel):
-    model_config = ConfigDict(extra="forbid")
-    id: str
-    question: str
-    answer: str
 
 
 class AnswerReply(BaseModel):
@@ -125,9 +119,9 @@ def score(
     Like `groundset.run`, it does not ask first.
     """
     loaded = load_config(config)
-    samples = read_jsonl(benchmark, ExportedSample)
+    samples = read_benchmark(benchmark)
     _refuse_unsupported(bool(gated_models([("judge", loaded.judge)])))
-    answers_by_id = {a.id: a for a in read_jsonl(answers, PipelineAnswer)}
+    answers_by_id = read_answers(answers, samples)
     client = client.with_budget(CallBudget(loaded.max_calls))
     verdicts = [
         _verdict(s, answers_by_id[s.id].answer if s.id in answers_by_id else "", client)

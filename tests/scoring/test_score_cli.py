@@ -1,3 +1,4 @@
+import json
 from pathlib import Path
 
 from typer.testing import CliRunner
@@ -112,3 +113,31 @@ def test_a_benchmark_where_every_sample_has_no_verdict_prints_a_result_and_exits
     assert code == 0
     assert lines[-1] == "overall 0/0 0% missing: 0 no verdict: 2"
     assert [v["raw_text"] for v in saved_verdicts(tmp_path)] == ["not json", "not json"]
+
+
+def test_a_mistake_in_the_answers_file_is_one_clean_line_and_exit_1(tmp_path: Path) -> None:
+    paths = write_inputs(tmp_path, [sample(1)])
+    hostile = {"id": "a\nb\x1b[31m", "question": "Question 1?", "answer": "A"}
+    paths[1].write_text(json.dumps(hostile) + "\n")
+
+    code, lines = run_score(*paths)
+
+    assert code == 1
+    assert len(lines) == 1
+    assert lines[0].startswith("Answers file line 1 has the id ")
+    assert "\x1b" not in lines[0]
+    assert "not in the benchmark" in lines[0]
+
+
+def test_a_missing_benchmark_or_answers_file_is_one_line_and_exit_1(tmp_path: Path) -> None:
+    benchmark, answers, config = write_inputs(tmp_path, [sample(1)])
+    benchmark.unlink()
+    code, lines = run_score(benchmark, answers, config)
+    assert (code, len(lines)) == (1, 1)
+    assert lines[0].startswith("Cannot read the benchmark file ")
+
+    benchmark, answers, config = write_inputs(tmp_path, [sample(1)])
+    answers.unlink()
+    code, lines = run_score(benchmark, answers, config)
+    assert (code, len(lines)) == (1, 1)
+    assert lines[0].startswith("Cannot read the answers file ")

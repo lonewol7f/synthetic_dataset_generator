@@ -18,6 +18,7 @@ from groundset.pipeline.runner import NoSourcesError, find_sources, new_run_dir,
 from groundset.pipeline.seeds import SeedError
 from groundset.pipeline.stages import JUDGED, MissingInputError, require
 from groundset.review.launch import PORT, UntrustedRunDirError, launch
+from groundset.scoring.inputs import AnswersFileError, BenchmarkFileError
 from groundset.scoring.score import Tally, UnsupportedScoreError, score
 from groundset.terminal.confirm import ask_before_sending
 
@@ -55,6 +56,8 @@ def _friendly_errors() -> Iterator[None]:
         MissingExtraError,
         UntrustedRunDirError,
         UnsupportedScoreError,
+        AnswersFileError,
+        BenchmarkFileError,
     ) as err:
         # Only these two are laid out over several lines; a newline elsewhere came from outside.
         multiline = isinstance(err, ConfigError | SeedError)

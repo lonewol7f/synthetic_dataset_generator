@@ -88,6 +88,8 @@ class Config(BaseModel):
     overgenerate: float = Field(default=1.25, ge=1)
     judge_thresholds: dict[str, int] = {}
     dedup_threshold: float = Field(default=0.90, gt=0, le=1)
+    # `score`: the share of the shorter text's five-word sequences that must occur in the longer.
+    retrieval_overlap: float = Field(default=0.5, gt=0, le=1)
     seed_file: Path | None = None
     export_formats: list[ExportFormat] = ["jsonl"]
     max_calls: int | None = Field(default=None, gt=0)

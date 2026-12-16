@@ -5,7 +5,9 @@ from importlib import resources
 
 # The tags the templates put around untrusted text. A closing one inside that text is defused,
 # or the rest of it would read as instructions.
-_CLOSING_TAG = re.compile(r"<(?=\s*/\s*(?:text|question|gold_answer|examples)\b)", re.IGNORECASE)
+_CLOSING_TAG = re.compile(
+    r"<(?=\s*/\s*(?:text|question|gold_answer|pipeline_answer|examples)\b)", re.IGNORECASE
+)
 
 
 def fill(version: str, **values: str) -> str:

@@ -1,27 +1,40 @@
 import os
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
 from pathlib import Path
-from typing import TypeVar
+from typing import Generic, TypeVar
 
 from pydantic import BaseModel
 
-from groundset.pipeline.records import ProgressUnit, RejectedSample
+from groundset.pipeline.records import RejectedSample
 
 Model = TypeVar("Model", bound=BaseModel)
+Unit = TypeVar("Unit", bound=BaseModel)
 
 REJECTED = "rejected.jsonl"
 
 
-def write_jsonl(path: Path, items: Sequence[BaseModel]) -> None:
+def write_text(path: Path, text: str) -> None:
     """Write through a temporary file, so an interrupted write never leaves a partial output."""
     path.parent.mkdir(parents=True, exist_ok=True)
     temp = path.with_suffix(path.suffix + ".tmp")
-    temp.write_text("".join(item.model_dump_json() + "\n" for item in items))
+    temp.write_text(text)
     os.replace(temp, path)
 
 
+def write_jsonl(path: Path, items: Sequence[BaseModel]) -> None:
+    write_text(path, "".join(item.model_dump_json() + "\n" for item in items))
+
+
 def read_jsonl(path: Path, model: type[Model]) -> list[Model]:
-    return [model.model_validate_json(line) for line in path.read_text().splitlines() if line]
+    """Split on newlines only: `splitlines` also splits at U+2028 and U+0085 inside a string."""
+    return [model.model_validate_json(line) for line in path.read_text().split("\n") if line]
+
+
+def is_current(output: Path, *inputs: Path) -> bool:
+    """Current means it exists and no input is newer."""
+    return output.exists() and all(
+        path.stat().st_mtime_ns <= output.stat().st_mtime_ns for path in inputs
+    )
 
 
 def replace_rejected(run_dir: Path, stage: str, items: Sequence[RejectedSample]) -> None:
@@ -33,23 +46,51 @@ def replace_rejected(run_dir: Path, stage: str, items: Sequence[RejectedSample])
     write_jsonl(path, [*others, *items])
 
 
-class Progress:
-    """Units a stage finished, kept in a file beside the run so an interrupted stage can resume."""
+def _progress_path(directory: Path, stage: str) -> Path:
+    return directory / f"{stage}.progress.jsonl"
 
-    def __init__(self, run_dir: Path, stage: str, *inputs: Path, force: bool) -> None:
-        self.path = run_dir / f"{stage}.progress.jsonl"
-        stale = self.path.exists() and any(
-            path.stat().st_mtime_ns > self.path.stat().st_mtime_ns for path in inputs
-        )
-        if force or stale:
+
+def _reusable(path: Path, inputs: tuple[Path, ...], force: bool) -> bool:
+    """Saved progress is reused unless forced or an input is newer; otherwise it is deleted."""
+    return path.exists() and not force and is_current(path, *inputs)
+
+
+class Progress(Generic[Unit]):
+    """Units a stage finished, kept in a file beside its output so an interrupted stage can resume.
+
+    A unit is one record of type `unit`; `key` names the unit it finishes.
+    """
+
+    def __init__(
+        self,
+        directory: Path,
+        stage: str,
+        *inputs: Path,
+        force: bool,
+        unit: type[Unit],
+        key: Callable[[Unit], str],
+    ) -> None:
+        self.path = _progress_path(directory, stage)
+        if not _reusable(self.path, inputs, force):
             self.path.unlink(missing_ok=True)
-        self.done = (
-            {unit.key: unit for unit in read_jsonl(self.path, ProgressUnit)}
-            if self.path.exists()
-            else {}
-        )
+        self.done = self.saved(directory, stage, *inputs, force=force, unit=unit, key=key)
 
-    def add(self, unit: ProgressUnit) -> None:
+    @staticmethod
+    def saved(
+        directory: Path,
+        stage: str,
+        *inputs: Path,
+        force: bool,
+        unit: type[Unit],
+        key: Callable[[Unit], str],
+    ) -> dict[str, Unit]:
+        """The units that would be reused, by key. Changes nothing, so it is safe before asking."""
+        path = _progress_path(directory, stage)
+        if not _reusable(path, inputs, force):
+            return {}
+        return {key(item): item for item in read_jsonl(path, unit)}
+
+    def add(self, unit: Unit) -> None:
         with self.path.open("a") as handle:
             handle.write(unit.model_dump_json() + "\n")
 

@@ -236,7 +236,13 @@ def export_command(
 @app.command("run")
 def run_command(
     folder: Annotated[Path, typer.Argument(help="Folder of Markdown or PDF source documents.")],
-    config: ConfigOpt = Path("groundset.yaml"),
+    config: Annotated[
+        Path | None,
+        typer.Option(
+            help="YAML config file, default groundset.yaml. On an existing run directory it "
+            "applies only with --force; otherwise the run keeps its saved settings."
+        ),
+    ] = None,
     runs_dir: Annotated[Path, typer.Option(help="Where new run directories are created.")] = Path(
         "runs"
     ),
@@ -250,7 +256,10 @@ def run_command(
     """Run every stage, skipping stages that already finished."""
     with _friendly_errors():
         resuming = run_dir is not None and (run_dir / stages.CONFIG).exists()
-        loaded = stages.load_run_config(run_dir) if resuming and run_dir else load_config(config)
+        if resuming and run_dir and not (force and config is not None):
+            loaded = stages.load_run_config(run_dir)
+        else:
+            loaded = load_config(config or Path("groundset.yaml"))
         sources = find_sources(folder)
         target = run_dir or new_run_dir(runs_dir)
         result = run(

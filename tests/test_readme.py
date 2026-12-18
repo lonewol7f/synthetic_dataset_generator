@@ -116,6 +116,14 @@ def test_the_quick_start_describes_skipped_stages_by_contents_and_force_by_chang
     assert "--run-dir runs/run` resumes a run" in text
 
 
+def test_the_quick_start_says_a_changed_config_needs_force_with_config_on_run() -> None:
+    text = " ".join(section("Quick start").split())
+
+    assert "a changed config needs a new run or `--force` on `run` together with `--config`" in text
+    assert "without `--force` a resumed run keeps the settings saved in its directory" in text
+    assert "or config needs" not in text
+
+
 def test_the_score_section_says_scores_are_opinions_and_how_to_check_them() -> None:
     text = section("Score your pipeline")
 

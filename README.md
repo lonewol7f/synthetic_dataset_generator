@@ -229,7 +229,7 @@ The output goes in a folder beside the answers file, named after it (`answers.js
 - `verdicts.jsonl` has one answer verdict per sample: the sample id and type, the pipeline answer, the verdict, the judge's reason, the judge model and the rubric version.
 - `failures.md` lists the samples that were not correct or had no answer, grouped by sample type, with the question, gold answer, pipeline answer, reason and source document.
 
-An interrupted score continues where it stopped, and a finished one makes no model calls. A newer benchmark, answers file or config file, or `--force`, judges every sample again.
+An interrupted score continues where it stopped, and a finished one makes no model calls, as long as the benchmark file, the answers file and the judge settings (provider, model, host, think and temperature) have the same contents as when the verdicts were made. File dates do not matter. Any other change to the config keeps the verdicts, and raising `max_calls` continues a score that stopped at the limit. If a file or a judge setting has changed, or you pass `--force`, every sample is judged again.
 
 A score is the judge's opinion, not a measurement. To check it, read about 20 verdicts in `verdicts.jsonl`, some of each sample type. Look up each verdict's `id` in `benchmark.jsonl` and compare the pipeline answer with its `question`, `answer` and `chunk_text`. Include verdicts marked `correct`, since `failures.md` does not list those. See whether you agree with the reasons. A match on the source text is not proof that the passage held the answer.
 

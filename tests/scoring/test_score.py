@@ -124,7 +124,8 @@ def test_the_max_calls_message_is_true_for_score_and_running_again_continues(
     message = str(raised.value)
     assert "run directory" not in message
     assert "Run the same command again" in message
-    assert "every sample is judged again" in message
+    assert "kept when max_calls is raised" in message
+    assert "every sample is judged again" not in message
     assert len(backend.prompts) == 1
     assert result.overall == Tally(correct=3)
 
@@ -213,17 +214,17 @@ def newer(path: Path) -> None:
 
 
 @pytest.mark.parametrize("changed", ["benchmark", "answers", "config"])
-def test_a_newer_input_makes_the_next_call_judge_every_sample_of_an_interrupted_score_again(
+def test_inputs_with_newer_dates_and_the_same_contents_continue_an_interrupted_score(
     tmp_path: Path, changed: str
 ) -> None:
     setup = Setup(tmp_path, [sample(1), sample(2)])
     interrupt(setup, [verdict(True)])
     newer(getattr(setup, changed))
 
-    result, backend = setup.run([verdict(False), verdict(False)])
+    result, backend = setup.run([verdict(False)])
 
-    assert len(backend.prompts) == 2
-    assert result.overall == Tally(not_correct=2)
+    assert len(backend.prompts) == 1
+    assert result.overall == Tally(correct=1, not_correct=1)
 
 
 def test_an_interrupted_forced_score_leaves_no_old_verdicts_to_pass_for_finished(
@@ -365,12 +366,12 @@ def test_a_finished_score_asks_nothing_and_a_resumed_one_counts_only_the_unsaved
     assert [plan.calls for plan in seen] == [1]
 
 
-@pytest.mark.parametrize("why", ["newer answers", "force"])
+@pytest.mark.parametrize("why", ["changed answers", "force"])
 def test_saved_progress_that_will_not_be_reused_is_counted_again(tmp_path: Path, why: str) -> None:
     setup = Setup(tmp_path, [sample(1), sample(2)])
     interrupt(setup, [verdict(True)])
-    if why == "newer answers":
-        newer(setup.answers)
+    if why == "changed answers":
+        setup.answers.write_text(setup.answers.read_text().replace("Pipeline", "Other"))
     seen: list[Estimate] = []
 
     setup.run([verdict(True), verdict(True)], force=why == "force", before=seen.append)

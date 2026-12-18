@@ -93,6 +93,17 @@ def test_the_answers_file_the_readme_example_writes_is_accepted_by_score(
     assert json.loads(first)["question"] == odd.question
 
 
+def test_the_score_section_describes_contents_and_not_dates_and_that_max_calls_continues() -> None:
+    text = section("Score your pipeline")
+
+    assert "newer benchmark" not in text
+    assert "same contents" in text
+    assert "judge settings" in text
+    assert "raising `max_calls`" in text
+    assert "continues a score" in text
+    assert "`--force`" in text
+
+
 def test_the_score_section_says_scores_are_opinions_and_how_to_check_them() -> None:
     text = section("Score your pipeline")
 

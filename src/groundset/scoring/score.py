@@ -209,8 +209,8 @@ def score(
     Each verdict is saved as it is made, so a second call judges only the samples without one.
     A finished score makes no calls. When the contents of the benchmark or the answers file, or
     the judge's settings, differ from those the verdicts were made from, or `force` is set,
-    every sample is judged again; file dates do not count for a finished score. The saved
-    progress of an interrupted score still goes by file dates.
+    every sample is judged again; file dates do not count. The saved progress of an interrupted
+    score is kept on the same rule, so one result never mixes verdicts on two answers files.
     `before_model_calls` gets the estimate for the samples to be judged, after both inputs are
     checked and before anything is deleted or any model is called; it is skipped when there is
     nothing to judge. Like `groundset.run`, `score` itself does not ask first.
@@ -221,13 +221,12 @@ def score(
     budget = CallBudget(loaded.max_calls)
     client = client.with_budget(budget)
     out_dir = out or answers.parent / f"{answers.stem}.score"
-    inputs = (benchmark, answers, config)  # for saved progress, which still goes by file dates
     digests = input_digests(benchmark_digest, answers_digest, loaded.judge)
     if not force and (out_dir / VERDICTS).exists() and inputs_unchanged(out_dir, STAGE, digests):
         verdicts = read_jsonl(out_dir / VERDICTS, AnswerVerdict)
     else:
         saved = Progress.saved(
-            out_dir, STAGE, *inputs, force=force, unit=AnswerVerdict, key=_verdict_id
+            out_dir, STAGE, digests=digests, force=force, unit=AnswerVerdict, key=_verdict_id
         )
         plan = estimate_scoring(loaded, _to_judge(samples, answers_by_id, set(saved)))
         if plan.calls:
@@ -237,7 +236,7 @@ def score(
         (out_dir / VERDICTS).unlink(missing_ok=True)
         (out_dir / FAILURES).unlink(missing_ok=True)
         progress = Progress(
-            out_dir, STAGE, *inputs, force=force, unit=AnswerVerdict, key=_verdict_id
+            out_dir, STAGE, digests=digests, force=force, unit=AnswerVerdict, key=_verdict_id
         )
         try:
             verdicts = _judge_all(samples, answers_by_id, client, progress)
@@ -245,9 +244,8 @@ def score(
             raise MaxCallsReached(
                 f"Reached max_calls ({loaded.max_calls}) after {budget.used} model calls. "
                 f"The verdicts made so far are saved in {progress.path}. Run the same command "
-                "again to continue; the budget restarts. Raising max_calls in the config file "
-                "also works, but a changed config file is newer than the saved verdicts, so "
-                "every sample is judged again."
+                "again to continue; the budget restarts. The saved verdicts are also kept "
+                "when max_calls is raised in the config file."
             ) from err
         write_jsonl(out_dir / VERDICTS, verdicts)
         progress.finish()

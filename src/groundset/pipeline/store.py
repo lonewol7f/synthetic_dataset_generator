@@ -99,15 +99,36 @@ def _progress_path(directory: Path, stage: str) -> Path:
     return directory / f"{stage}.progress.jsonl"
 
 
-def _reusable(path: Path, inputs: tuple[Path, ...], force: bool) -> bool:
-    """Saved progress is reused unless forced or an input is newer; otherwise it is deleted."""
-    return path.exists() and not force and is_current(path, *inputs)
+def _progress_record_stage(stage: str) -> str:
+    """The input record of a stage's saved progress is kept as `<stage>.progress.inputs.json`."""
+    return f"{stage}.progress"
+
+
+def _reusable(
+    directory: Path,
+    stage: str,
+    inputs: tuple[Path, ...],
+    digests: Mapping[str, str] | None,
+    force: bool,
+) -> bool:
+    """Saved progress is reused unless forced or its inputs changed; otherwise it is deleted.
+
+    With `digests`, inputs count by contents: the digests saved beside the progress must equal
+    them. Without, by file dates: no input may be newer than the progress.
+    """
+    path = _progress_path(directory, stage)
+    if not path.exists() or force:
+        return False
+    if digests is None:
+        return is_current(path, *inputs)
+    return inputs_unchanged(directory, _progress_record_stage(stage), digests)
 
 
 class Progress(Generic[Unit]):
     """Units a stage finished, kept in a file beside its output so an interrupted stage can resume.
 
-    A unit is one record of type `unit`; `key` names the unit it finishes.
+    A unit is one record of type `unit`; `key` names the unit it finishes. Pass `digests` (one
+    per input role) to go by contents, saved beside the progress; else `inputs` go by date.
     """
 
     def __init__(
@@ -115,33 +136,40 @@ class Progress(Generic[Unit]):
         directory: Path,
         stage: str,
         *inputs: Path,
+        digests: Mapping[str, str] | None = None,
         force: bool,
         unit: type[Unit],
         key: Callable[[Unit], str],
     ) -> None:
         self.path = _progress_path(directory, stage)
-        if not _reusable(self.path, inputs, force):
+        self._record = (directory, _progress_record_stage(stage))
+        self.done = self.saved(
+            directory, stage, *inputs, digests=digests, force=force, unit=unit, key=key
+        )
+        if not _reusable(directory, stage, inputs, digests, force):
             self.path.unlink(missing_ok=True)
-        self.done = self.saved(directory, stage, *inputs, force=force, unit=unit, key=key)
+        if digests is not None:  # after old progress is gone, before the first unit
+            save_input_record(*self._record, digests)
 
     @staticmethod
     def saved(
         directory: Path,
         stage: str,
         *inputs: Path,
+        digests: Mapping[str, str] | None = None,
         force: bool,
         unit: type[Unit],
         key: Callable[[Unit], str],
     ) -> dict[str, Unit]:
         """The units that would be reused, by key. Changes nothing, so it is safe before asking."""
-        path = _progress_path(directory, stage)
-        if not _reusable(path, inputs, force):
+        if not _reusable(directory, stage, inputs, digests, force):
             return {}
-        return {key(item): item for item in read_jsonl(path, unit)}
+        return {key(item): item for item in read_jsonl(_progress_path(directory, stage), unit)}
 
     def add(self, unit: Unit) -> None:
         with self.path.open("a") as handle:
             handle.write(unit.model_dump_json() + "\n")
 
     def finish(self) -> None:
-        self.path.unlink(missing_ok=True)
+        self.path.unlink(missing_ok=True)  # before its digests, so verdicts never outlive them
+        _record_path(*self._record).unlink(missing_ok=True)

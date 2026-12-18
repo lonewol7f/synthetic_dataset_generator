@@ -1,9 +1,10 @@
+import hashlib
 import os
-from collections.abc import Callable, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from pathlib import Path
-from typing import Generic, TypeVar
+from typing import Generic, Literal, TypeVar
 
-from pydantic import BaseModel
+from pydantic import BaseModel, ConfigDict, StrictBool
 
 from groundset.pipeline.records import RejectedSample
 
@@ -35,6 +36,54 @@ def is_current(output: Path, *inputs: Path) -> bool:
     return output.exists() and all(
         path.stat().st_mtime_ns <= output.stat().st_mtime_ns for path in inputs
     )
+
+
+def digest_of(data: bytes) -> str:
+    return hashlib.sha256(data).hexdigest()
+
+
+InputRecord = dict[str, str] | Literal["missing", "unfinished", "damaged"]
+
+
+def _record_path(directory: Path, stage: str) -> Path:
+    return directory / f"{stage}.inputs.json"
+
+
+class _InputRecordFile(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    finished: StrictBool
+    digests: dict[str, str] | None = None
+
+
+def mark_unfinished(directory: Path, stage: str) -> None:
+    """Call before the work starts: until `save_input_record`, no output counts as finished."""
+    record = _InputRecordFile(finished=False)
+    write_text(_record_path(directory, stage), record.model_dump_json())
+
+
+def save_input_record(directory: Path, stage: str, digests: Mapping[str, str]) -> None:
+    """Keep one digest per input role (never a file name), once the output is complete."""
+    record = _InputRecordFile(finished=True, digests=dict(digests))
+    write_text(_record_path(directory, stage), record.model_dump_json())
+
+
+def read_input_record(directory: Path, stage: str) -> InputRecord:
+    """The saved digests, or why there are none: no record, an unfinished one, or a damaged one."""
+    try:
+        text = _record_path(directory, stage).read_text()
+        record = _InputRecordFile.model_validate_json(text)
+    except FileNotFoundError:
+        return "missing"
+    except (OSError, ValueError):  # not UTF-8, not JSON, or the wrong shape
+        return "damaged"
+    if not record.finished:
+        return "unfinished"
+    return record.digests if record.digests is not None else "damaged"
+
+
+def inputs_unchanged(directory: Path, stage: str, digests: Mapping[str, str]) -> bool:
+    """True only for a finished record equal to `digests`; any other record counts as changed."""
+    return read_input_record(directory, stage) == dict(digests)
 
 
 def replace_rejected(run_dir: Path, stage: str, items: Sequence[RejectedSample]) -> None:

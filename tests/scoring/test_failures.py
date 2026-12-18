@@ -4,7 +4,7 @@ from pathlib import Path
 import pytest
 
 from tests.scoring.conftest import sample, verdict
-from tests.scoring.test_score import Setup, older_than
+from tests.scoring.test_score import Setup, keep_as_finished
 
 
 def failures_text(tmp_path: Path) -> str:
@@ -149,8 +149,7 @@ def test_a_verdict_whose_id_left_the_benchmark_is_left_out_without_a_crash(
     setup.answers.write_text(
         json.dumps({"id": "s1", "question": "Question 1?", "answer": "Pipeline s1"}) + "\n"
     )
-    for path in (setup.benchmark, setup.answers, setup.config):
-        older_than(path, tmp_path / "answers.score" / "verdicts.jsonl")
+    keep_as_finished(setup, tmp_path / "answers.score")
 
     setup.run([])
 

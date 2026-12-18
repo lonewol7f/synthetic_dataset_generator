@@ -7,12 +7,15 @@ from pathlib import Path
 import pytest
 
 from groundset import ScoreResult, score
+from groundset.config import load_config
 from groundset.models.budget import MaxCallsReached
 from groundset.models.client import ModelClient
 from groundset.models.stub import StubBackend
 from groundset.pipeline.estimate import Estimate
 from groundset.pipeline.records import ExportedSample
-from groundset.scoring.score import AnswerReply, Tally
+from groundset.pipeline.store import save_input_record
+from groundset.scoring.inputs import read_answers, read_benchmark
+from groundset.scoring.score import AnswerReply, Tally, input_digests
 from tests.scoring.conftest import CONFIG, sample, saved_verdicts, verdict, write_inputs
 
 
@@ -209,16 +212,12 @@ def newer(path: Path) -> None:
     os.utime(path, ns=(later, later))
 
 
-@pytest.mark.parametrize("finished", [True, False])
 @pytest.mark.parametrize("changed", ["benchmark", "answers", "config"])
-def test_a_newer_input_makes_the_next_call_judge_every_sample_again(
-    tmp_path: Path, changed: str, finished: bool
+def test_a_newer_input_makes_the_next_call_judge_every_sample_of_an_interrupted_score_again(
+    tmp_path: Path, changed: str
 ) -> None:
     setup = Setup(tmp_path, [sample(1), sample(2)])
-    if finished:
-        setup.run([verdict(True), verdict(True)])
-    else:
-        interrupt(setup, [verdict(True)])
+    interrupt(setup, [verdict(True)])
     newer(getattr(setup, changed))
 
     result, backend = setup.run([verdict(False), verdict(False)])
@@ -265,6 +264,14 @@ def test_answers_with_line_separator_characters_resume_and_reload(tmp_path: Path
     )
     assert second == first == expected
     assert [v["pipeline_answer"] for v in saved_verdicts(tmp_path)] == [odd, odd]
+
+
+def keep_as_finished(setup: Setup, folder: Path) -> None:
+    """Save the record of a finished score for the files as they are now, as an edited folder."""
+    samples, benchmark = read_benchmark(setup.benchmark)
+    answers = read_answers(setup.answers, samples)[1]
+    judge = load_config(setup.config).judge
+    save_input_record(folder, "score", input_digests(benchmark, answers, judge))
 
 
 def older_than(path: Path, saved: Path) -> None:

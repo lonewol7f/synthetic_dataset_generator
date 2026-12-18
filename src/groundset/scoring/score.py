@@ -1,5 +1,6 @@
 """Mark a pipeline's answers against a benchmark with the judge model."""
 
+import json
 from collections import Counter
 from collections.abc import Callable
 from pathlib import Path
@@ -7,12 +8,21 @@ from typing import Literal, get_args
 
 from pydantic import BaseModel
 
-from groundset.config import load_config
+from groundset.config import ModelConfig, load_config
 from groundset.models.budget import CallBudget, MaxCallsReached
 from groundset.models.client import InvalidOutput, ModelClient
 from groundset.pipeline.estimate import Estimate, estimate_scoring
 from groundset.pipeline.records import ExportedSample, SampleType
-from groundset.pipeline.store import Progress, is_current, read_jsonl, write_jsonl, write_text
+from groundset.pipeline.store import (
+    Progress,
+    digest_of,
+    inputs_unchanged,
+    mark_unfinished,
+    read_jsonl,
+    save_input_record,
+    write_jsonl,
+    write_text,
+)
 from groundset.prompts import fill
 from groundset.scoring.failures import FAILURES, failures_markdown
 from groundset.scoring.inputs import PipelineAnswer, read_answers, read_benchmark
@@ -172,6 +182,16 @@ def _retrieval(
     return figures
 
 
+def input_digests(benchmark_digest: str, answers_digest: str, judge: ModelConfig) -> dict[str, str]:
+    """One digest per input role: the two files' bytes and the judge settings after defaults."""
+    settings = judge.model_dump(include={"provider", "model", "host", "think", "temperature"})
+    return {
+        "benchmark": benchmark_digest,
+        "answers": answers_digest,
+        "judge": digest_of(json.dumps(settings, sort_keys=True).encode()),
+    }
+
+
 def score(
     benchmark: Path,
     answers: Path,
@@ -187,20 +207,23 @@ def score(
     `failures.md` lists the wrong and missing answers; it is rewritten on every call and
     removed with the old verdicts, so an old one never stands for a current score.
     Each verdict is saved as it is made, so a second call judges only the samples without one.
-    A finished score makes no calls. When the benchmark, the answers or the config file is
-    newer than the saved verdicts, or `force` is set, every sample is judged again.
+    A finished score makes no calls. When the contents of the benchmark or the answers file, or
+    the judge's settings, differ from those the verdicts were made from, or `force` is set,
+    every sample is judged again; file dates do not count for a finished score. The saved
+    progress of an interrupted score still goes by file dates.
     `before_model_calls` gets the estimate for the samples to be judged, after both inputs are
     checked and before anything is deleted or any model is called; it is skipped when there is
     nothing to judge. Like `groundset.run`, `score` itself does not ask first.
     """
     loaded = load_config(config)
-    samples = read_benchmark(benchmark)
-    answers_by_id = read_answers(answers, samples)
+    samples, benchmark_digest = read_benchmark(benchmark)
+    answers_by_id, answers_digest = read_answers(answers, samples)
     budget = CallBudget(loaded.max_calls)
     client = client.with_budget(budget)
     out_dir = out or answers.parent / f"{answers.stem}.score"
-    inputs = (benchmark, answers, config)
-    if not force and is_current(out_dir / VERDICTS, *inputs):
+    inputs = (benchmark, answers, config)  # for saved progress, which still goes by file dates
+    digests = input_digests(benchmark_digest, answers_digest, loaded.judge)
+    if not force and (out_dir / VERDICTS).exists() and inputs_unchanged(out_dir, STAGE, digests):
         verdicts = read_jsonl(out_dir / VERDICTS, AnswerVerdict)
     else:
         saved = Progress.saved(
@@ -210,7 +233,8 @@ def score(
         if plan.calls:
             before_model_calls(plan)
         out_dir.mkdir(parents=True, exist_ok=True)
-        (out_dir / VERDICTS).unlink(missing_ok=True)  # old ones must not pass for finished
+        mark_unfinished(out_dir, STAGE)  # a stop from here on must not pass for finished
+        (out_dir / VERDICTS).unlink(missing_ok=True)
         (out_dir / FAILURES).unlink(missing_ok=True)
         progress = Progress(
             out_dir, STAGE, *inputs, force=force, unit=AnswerVerdict, key=_verdict_id
@@ -227,6 +251,7 @@ def score(
             ) from err
         write_jsonl(out_dir / VERDICTS, verdicts)
         progress.finish()
+        save_input_record(out_dir, STAGE, digests)
     write_text(out_dir / FAILURES, failures_markdown(samples, verdicts))  # a finished score too
     counts: dict[SampleType, Counter[str]] = {}
     for v in verdicts:

@@ -1,6 +1,7 @@
 import hashlib
 import os
 from collections.abc import Callable, Mapping, Sequence
+from dataclasses import dataclass
 from pathlib import Path
 from typing import Generic, Literal, TypeVar
 
@@ -26,9 +27,13 @@ def write_jsonl(path: Path, items: Sequence[BaseModel]) -> None:
     write_text(path, "".join(item.model_dump_json() + "\n" for item in items))
 
 
-def read_jsonl(path: Path, model: type[Model]) -> list[Model]:
+def parse_jsonl(text: str, model: type[Model]) -> list[Model]:
     """Split on newlines only: `splitlines` also splits at U+2028 and U+0085 inside a string."""
-    return [model.model_validate_json(line) for line in path.read_text().split("\n") if line]
+    return [model.model_validate_json(line) for line in text.split("\n") if line]
+
+
+def read_jsonl(path: Path, model: type[Model]) -> list[Model]:
+    return parse_jsonl(path.read_text(), model)
 
 
 def is_current(output: Path, *inputs: Path) -> bool:
@@ -84,6 +89,34 @@ def read_input_record(directory: Path, stage: str) -> InputRecord:
 def inputs_unchanged(directory: Path, stage: str, digests: Mapping[str, str]) -> bool:
     """True only for a finished record equal to `digests`; any other record counts as changed."""
     return read_input_record(directory, stage) == dict(digests)
+
+
+@dataclass(frozen=True)
+class StageInput:
+    """A run directory file a stage reads: its role, its path and the bytes that were read."""
+
+    role: str
+    path: Path
+    data: bytes
+
+
+def input_digests(inputs: Sequence[StageInput]) -> dict[str, str]:
+    return {item.role: digest_of(item.data) for item in inputs}
+
+
+def stage_finished(directory: Path, stage: str, output: Path, inputs: Sequence[StageInput]) -> bool:
+    """Whether a stage's output was made from inputs with these contents.
+
+    A stage output with no record at all was made before records existed: it keeps the date rule
+    over every input, until the stage runs again. A record that is unfinished or unreadable
+    counts as changed inputs, and so does a missing output.
+    """
+    if not output.exists():
+        return False
+    record = read_input_record(directory, stage)
+    if record == "missing":
+        return is_current(output, *(item.path for item in inputs))
+    return record == input_digests(inputs)
 
 
 def replace_rejected(run_dir: Path, stage: str, items: Sequence[RejectedSample]) -> None:

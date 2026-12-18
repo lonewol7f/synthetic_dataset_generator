@@ -13,7 +13,19 @@ from groundset.pipeline.judge import judge_samples
 from groundset.pipeline.records import Chunk, JudgedSample, ProgressUnit, Sample
 from groundset.pipeline.review import REVIEWS, load_decisions, review_rejections
 from groundset.pipeline.seeds import load_seeds
-from groundset.pipeline.store import Progress, is_current, read_jsonl, replace_rejected, write_jsonl
+from groundset.pipeline.store import (
+    Progress,
+    StageInput,
+    input_digests,
+    is_current,
+    mark_unfinished,
+    parse_jsonl,
+    read_jsonl,
+    replace_rejected,
+    save_input_record,
+    stage_finished,
+    write_jsonl,
+)
 
 CONFIG = "config.yaml"
 CHUNKS = "chunks.jsonl"
@@ -47,7 +59,7 @@ def _unit_key(unit: ProgressUnit) -> str:
 
 
 def _is_current(run_dir: Path, output: str | Path, *inputs: str | Path) -> bool:
-    """Current means it exists and no input is newer, so forcing one stage reruns the later ones."""
+    """Current means it exists and no input is newer. Only `ingest` and `export` still use it."""
     return is_current(run_dir / output, *(run_dir / name for name in inputs))
 
 
@@ -70,11 +82,19 @@ def ingest(config: Config, sources: list[Path], run_dir: Path, *, force: bool = 
     return True
 
 
+def _load(run_dir: Path, role: str, filename: str, earlier_stage: str) -> StageInput:
+    """An input's bytes, read once: its digest and its records both come from these."""
+    require(run_dir, filename, earlier_stage)
+    return StageInput(role, run_dir / filename, (run_dir / filename).read_bytes())
+
+
 def generate(config: Config, client: ModelClient, run_dir: Path, *, force: bool = False) -> bool:
-    if _is_current(run_dir, GENERATED, CHUNKS) and not force:
+    chunk_input = _load(run_dir, "chunks", CHUNKS, "ingest")
+    inputs = [chunk_input]
+    if not force and stage_finished(run_dir, "generate", run_dir / GENERATED, inputs):
         return False
-    require(run_dir, CHUNKS, "ingest")
-    chunks = read_jsonl(run_dir / CHUNKS, Chunk)
+    chunks = parse_jsonl(chunk_input.data.decode(), Chunk)
+    mark_unfinished(run_dir, "generate")  # a stop from here on must not pass for finished
     progress = Progress(
         run_dir, "generate", run_dir / CHUNKS, force=force, unit=ProgressUnit, key=_unit_key
     )
@@ -84,28 +104,35 @@ def generate(config: Config, client: ModelClient, run_dir: Path, *, force: bool 
     replace_rejected(run_dir, "generate", rejected)
     write_jsonl(run_dir / GENERATED, samples)
     progress.finish()
+    save_input_record(run_dir, "generate", input_digests(inputs))
     return True
 
 
 def dedup(config: Config, run_dir: Path, *, force: bool = False) -> bool:
-    if _is_current(run_dir, DEDUPED, GENERATED) and not force:
+    sample_input = _load(run_dir, "generated", GENERATED, "generate")
+    inputs = [sample_input]
+    if not force and stage_finished(run_dir, "dedup", run_dir / DEDUPED, inputs):
         return False
-    require(run_dir, GENERATED, "generate")
-    samples = read_jsonl(run_dir / GENERATED, Sample)
+    samples = parse_jsonl(sample_input.data.decode(), Sample)
+    mark_unfinished(run_dir, "dedup")
     kept, rejected = dedup_samples(
         samples, config.dedup_threshold, config.embedding_model, load_seeds(config.seed_file)
     )
     replace_rejected(run_dir, "dedup", rejected)
     write_jsonl(run_dir / DEDUPED, kept)
+    save_input_record(run_dir, "dedup", input_digests(inputs))
     return True
 
 
 def judge(config: Config, client: ModelClient, run_dir: Path, *, force: bool = False) -> bool:
-    if _is_current(run_dir, JUDGED, DEDUPED) and not force:
+    sample_input = _load(run_dir, "deduped", DEDUPED, "dedup")
+    chunk_input = _load(run_dir, "chunks", CHUNKS, "ingest")
+    inputs = [sample_input, chunk_input]
+    if not force and stage_finished(run_dir, "judge", run_dir / JUDGED, inputs):
         return False
-    require(run_dir, DEDUPED, "dedup")
-    chunks = read_jsonl(run_dir / CHUNKS, Chunk)
-    samples = read_jsonl(run_dir / DEDUPED, Sample)
+    chunks = parse_jsonl(chunk_input.data.decode(), Chunk)
+    samples = parse_jsonl(sample_input.data.decode(), Sample)
+    mark_unfinished(run_dir, "judge")
     progress = Progress(
         run_dir, "judge", run_dir / DEDUPED, force=force, unit=ProgressUnit, key=_unit_key
     )
@@ -114,6 +141,7 @@ def judge(config: Config, client: ModelClient, run_dir: Path, *, force: bool = F
     replace_rejected(run_dir, "review", [])  # about the old verdicts; export writes them again
     write_jsonl(run_dir / JUDGED, judged)
     progress.finish()
+    save_input_record(run_dir, "judge", input_digests(inputs))
     return True
 
 

@@ -129,7 +129,7 @@ groundset judge runs/RUN
 groundset export runs/RUN --format csv
 ```
 
-`ingest` is skipped once the chunks exist, so a changed document, seed file or config needs a new run or `--force` on `run`. Every later finished stage is skipped while the run directory files it reads have the same contents as when it ran; file dates do not matter, and an interrupted `generate` or `judge` continues only under the same rule. Changed review decisions change the next export. `--force` on a stage command does that stage again, and the later stages run again only if its output changed; `--force` on `run` does every stage again. `groundset run ./docs --run-dir runs/RUN` resumes a run. Text PDFs only: a page without extractable text stops the run and names the file and page, since there is no OCR.
+`ingest` is skipped once the chunks exist, so a changed document or seed file needs a new run or `--force` on `run`, and a changed config needs a new run or `--force` on `run` together with `--config` (the config you pass is then saved as the run's settings). Without `--force` a resumed run keeps the settings saved in its directory, also when you pass `--config`. Every later finished stage is skipped while the run directory files it reads have the same contents as when it ran; file dates do not matter, and an interrupted `generate` or `judge` continues only under the same rule. Changed review decisions change the next export. `--force` on a stage command does that stage again, and the later stages run again only if its output changed; `--force` on `run` does every stage again. `groundset run ./docs --run-dir runs/RUN` resumes a run. Text PDFs only: a page without extractable text stops the run and names the file and page, since there is no OCR.
 
 ## Config
 

@@ -16,7 +16,8 @@ from groundset.pipeline.estimate import Estimate, estimate
 from groundset.pipeline.export import MissingExtraError
 from groundset.pipeline.runner import NoSourcesError, find_sources, new_run_dir, run
 from groundset.pipeline.seeds import SeedError
-from groundset.pipeline.stages import JUDGED, MissingInputError, require
+from groundset.pipeline.stages import JUDGED
+from groundset.pipeline.store import MissingInputError, require
 from groundset.review.launch import PORT, UntrustedRunDirError, launch
 from groundset.scoring.inputs import AnswersFileError, BenchmarkFileError
 from groundset.scoring.score import Tally, score
@@ -73,7 +74,7 @@ def _gate(
     trust_config: bool,
 ) -> None:
     """Before any call to a gated model: show calls, tokens, host and key variable, then ask."""
-    stages.require(run_dir, stages.CHUNKS, "ingest")
+    require(run_dir, stages.CHUNKS, "ingest")
     _ask(estimate(config, run_dir, used), yes=yes, trust_config=trust_config)
 
 
@@ -208,6 +209,7 @@ def review_command(run_dir: RunDirArg) -> None:
     """Review judged samples in a local browser app: accept, reject or edit each one."""
     with _friendly_errors():
         require(run_dir, JUDGED, "judge")
+        require(run_dir, stages.CHUNKS, "ingest")
         banner = f"Review app: http://localhost:{PORT} (Ctrl+C to stop)"
         launch(run_dir, before_start=lambda: typer.echo(banner))
 

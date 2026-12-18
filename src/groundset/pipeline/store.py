@@ -1,13 +1,13 @@
 import hashlib
 import os
-from collections.abc import Callable, Mapping, Sequence
+from collections.abc import Callable, Iterable, Mapping, Sequence
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Generic, Literal, TypeVar
 
 from pydantic import BaseModel, ConfigDict, StrictBool
 
-from groundset.pipeline.records import RejectedSample
+from groundset.pipeline.records import Chunk, RejectedSample, Sample
 
 Model = TypeVar("Model", bound=BaseModel)
 Unit = TypeVar("Unit", bound=BaseModel)
@@ -40,7 +40,44 @@ def split_lines(text: str) -> list[str]:
 
 
 def parse_jsonl(text: str, model: type[Model]) -> list[Model]:
-    return [model.model_validate_json(line) for line in split_lines(text) if line]
+    """Records of a JSONL text; a leading byte order mark and lines of only spaces are ignored."""
+    lines = split_lines(text.removeprefix("\ufeff"))
+    return [model.model_validate_json(line) for line in lines if line.strip(" \t")]
+
+
+class MissingInputError(Exception):
+    """A stage was run before the stage that produces its input."""
+
+
+def require(run_dir: Path, filename: str | Path, earlier_stage: str) -> None:
+    if not (run_dir / filename).exists():
+        raise MissingInputError(
+            f"{run_dir / filename} does not exist. Run `groundset {earlier_stage}` on "
+            f"{run_dir} first."
+        )
+
+
+STAGES_BEFORE_JUDGED = ("generate", "dedup", "judge")  # what makes `judged.jsonl` and the chunks
+
+
+def require_chunks(
+    run_dir: Path,
+    samples: Iterable[Sample],
+    chunks: Iterable[Chunk],
+    source: str,
+    chunks_file: str,
+    first: Sequence[str],
+) -> None:
+    """Every sample's chunk must be among the chunks; if not, name the stages to run first."""
+    known = {chunk.id for chunk in chunks}
+    if all(sample.chunk_id in known for sample in samples):
+        return
+    order = ", then ".join(f"`groundset {name}`" for name in first)
+    raise MissingInputError(
+        f"The samples in {run_dir / source} come from chunks that are not in "
+        f"{run_dir / chunks_file}. Run {order} on {run_dir} first; add --force to a stage "
+        "that is skipped."
+    )
 
 
 def read_jsonl(path: Path, model: type[Model]) -> list[Model]:

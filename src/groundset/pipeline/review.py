@@ -3,7 +3,13 @@ from pathlib import Path
 from pydantic import BaseModel, model_validator
 
 from groundset.pipeline.records import Chunk, JudgedSample, RejectedSample, Verdict
-from groundset.pipeline.store import parse_jsonl, read_jsonl
+from groundset.pipeline.store import (
+    STAGES_BEFORE_JUDGED,
+    parse_jsonl,
+    read_jsonl,
+    require,
+    require_chunks,
+)
 
 REVIEWS = "review_decisions.jsonl"
 
@@ -48,8 +54,12 @@ def save_decision(run_dir: Path, decision: ReviewDecision) -> None:
     # Checked on save, not on the model, so decisions written before reasons existed still load.
     if decision.verdict == "reject" and not (decision.note or "").strip():
         raise ValueError("a rejection needs a reason")
-    with (run_dir / REVIEWS).open("a") as handle:
-        handle.write(decision.model_dump_json(exclude_none=True) + "\n")
+    path = run_dir / REVIEWS
+    # A hand-edited file may end without a line end: start a new line, keep what is there.
+    unfinished = path.exists() and path.read_bytes()[-1:] not in (b"", b"\n", b"\r")
+    with path.open("a") as handle:
+        handle.write(("\n" if unfinished else "") + decision.model_dump_json(exclude_none=True))
+        handle.write("\n")
 
 
 def review_rejections(
@@ -72,9 +82,15 @@ def review_rejections(
 
 
 def review_items(run_dir: Path, judged_file: str, chunks_file: str) -> list[ReviewItem]:
+    require(run_dir, judged_file, "judge")
+    require(run_dir, chunks_file, "ingest")
     chunks = {c.id: c for c in read_jsonl(run_dir / chunks_file, Chunk)}
+    samples = read_jsonl(run_dir / judged_file, JudgedSample)
+    require_chunks(
+        run_dir, samples, chunks.values(), judged_file, chunks_file, STAGES_BEFORE_JUDGED
+    )
     decisions = load_decisions(run_dir)
     return [
         ReviewItem(sample=s, chunk=chunks[s.chunk_id], decision=decisions.get(s.id))
-        for s in read_jsonl(run_dir / judged_file, JudgedSample)
+        for s in samples
     ]

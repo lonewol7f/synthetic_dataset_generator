@@ -15,6 +15,7 @@ def review(
     """Run `groundset review`, recording how Streamlit would have been started."""
     run_dir.mkdir(exist_ok=True)
     (run_dir / "judged.jsonl").write_text("")
+    (run_dir / "chunks.jsonl").write_text("")
     started: list[tuple[list[str], dict[str, Any]]] = []
     monkeypatch.setattr(subprocess, "run", lambda argv, **kwargs: started.append((argv, kwargs)))
     result = CliRunner().invoke(app, ["review", argument or str(run_dir)])

@@ -117,3 +117,24 @@ def test_edit_saves_the_new_text(run_dir: Path) -> None:
 
     [decision] = load_decisions(run_dir).values()
     assert (decision.verdict, decision.question) == ("edit", "How hot should the water be?")
+
+
+@pytest.mark.parametrize(("gone", "stage"), [("chunks.jsonl", "ingest"), ("judged.jsonl", "judge")])
+def test_a_missing_run_file_says_which_stage_to_run(run_dir: Path, gone: str, stage: str) -> None:
+    (run_dir / gone).unlink()
+
+    app = open_app(run_dir)
+
+    assert f"groundset {stage}" in as_plain_text(app)
+    assert "FileNotFoundError" not in as_plain_text(app)
+
+
+def test_samples_of_chunks_that_are_gone_say_to_run_generate_first(run_dir: Path) -> None:
+    (run_dir / "chunks.jsonl").write_text("")
+
+    app = open_app(run_dir)
+
+    text = as_plain_text(app)
+    positions = [text.index(f"groundset {name}") for name in ("generate", "dedup", "judge")]
+    assert positions == sorted(positions)
+    assert "KeyError" not in text

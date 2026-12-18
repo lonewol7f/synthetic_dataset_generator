@@ -15,6 +15,7 @@ from groundset.pipeline.review import REVIEWS, parse_decisions, review_rejection
 from groundset.pipeline.seeds import load_seeds
 from groundset.pipeline.store import (
     MISSING_FILE,
+    STAGES_BEFORE_JUDGED,
     Progress,
     StageInput,
     digest_of,
@@ -26,6 +27,8 @@ from groundset.pipeline.store import (
     parse_jsonl,
     read_input_record,
     replace_rejected,
+    require,
+    require_chunks,
     save_input_record,
     stage_finished,
     write_jsonl,
@@ -39,18 +42,6 @@ DEDUPED = "deduped.jsonl"
 JUDGED = "judged.jsonl"
 EXPORT_DIR = Path("export")
 EXPORT = EXPORT_DIR / "benchmark.jsonl"
-
-
-class MissingInputError(Exception):
-    """A stage was run before the stage that produces its input."""
-
-
-def require(run_dir: Path, filename: str | Path, earlier_stage: str) -> None:
-    if not (run_dir / filename).exists():
-        raise MissingInputError(
-            f"{run_dir / filename} does not exist. Run `groundset {earlier_stage}` on "
-            f"{run_dir} first."
-        )
 
 
 def load_run_config(run_dir: Path) -> Config:
@@ -155,6 +146,7 @@ def judge(config: Config, client: ModelClient, run_dir: Path, *, force: bool = F
         return False
     chunks = parse_jsonl(chunk_input.data.decode(), Chunk)
     samples = parse_jsonl(sample_input.data.decode(), Sample)
+    require_chunks(run_dir, samples, chunks, DEDUPED, CHUNKS, ["generate", "dedup"])
     mark_unfinished(run_dir, "judge")
     progress = Progress(
         run_dir,
@@ -202,6 +194,7 @@ def export(
     chunks = parse_jsonl(chunk_input.data.decode(), Chunk)
     judged = parse_jsonl(judged_input.data.decode(), JudgedSample)
     decisions = parse_decisions(reviews)
+    require_chunks(run_dir, judged, chunks, JUDGED, CHUNKS, STAGES_BEFORE_JUDGED)
     for name in names:
         mark_unfinished(run_dir, _export_record(name))
     replace_rejected(run_dir, "review", review_rejections(judged, decisions))

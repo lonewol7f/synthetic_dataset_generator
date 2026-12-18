@@ -53,6 +53,7 @@ def test_review_starts_the_app_bound_to_localhost(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     (tmp_path / "judged.jsonl").write_text("")
+    (tmp_path / "chunks.jsonl").write_text("")
     started: list[list[str]] = []
     monkeypatch.setattr(subprocess, "run", lambda argv, **_: started.append(argv))
 
@@ -63,6 +64,20 @@ def test_review_starts_the_app_bound_to_localhost(
     assert started[0][started[0].index("--server.address") + 1] == "localhost"
     assert started[0][-1] == str(tmp_path)
     assert "http://localhost:8501" in result.output
+
+
+def test_review_without_the_chunks_names_ingest_and_does_not_start_the_app(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    (tmp_path / "judged.jsonl").write_text("")
+    started: list[list[str]] = []
+    monkeypatch.setattr(subprocess, "run", lambda argv, **_: started.append(argv))
+
+    result = CliRunner().invoke(app, ["review", str(tmp_path)])
+
+    assert result.exit_code == 1
+    assert "groundset ingest" in result.output
+    assert not started
 
 
 def test_review_before_judging_says_which_stage_to_run_first(tmp_path: Path) -> None:

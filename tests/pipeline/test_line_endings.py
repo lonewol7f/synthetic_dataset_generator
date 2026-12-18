@@ -34,6 +34,9 @@ ENDINGS: dict[str, Callable[[str], str]] = {
     "windows with a blank last line": lambda text: text.replace("\n", "\r\n") + "\r\n",
     "lone carriage returns": lambda text: text.replace("\n", "\r"),
     "a blank line between records": lambda text: text.replace("\n", "\n\n", 1),
+    "a byte order mark": lambda text: "\ufeff" + text,
+    "a last line of two spaces": lambda text: text + "  ",
+    "a line of spaces between records": lambda text: text.replace("\n", "\n  \n", 1),
 }
 
 
@@ -72,19 +75,21 @@ def test_a_file_saved_with_other_line_endings_makes_the_stage_run_again_with_the
     assert output.read_bytes() == before
 
 
-def test_a_stage_skips_when_a_file_with_windows_line_endings_is_unchanged(finished: Path) -> None:
-    resave(finished / "chunks.jsonl", "windows with a blank last line")
+@pytest.mark.parametrize("ending", list(ENDINGS))
+def test_a_stage_skips_when_a_file_with_other_line_endings_is_unchanged(
+    finished: Path, ending: str
+) -> None:
+    resave(finished / "chunks.jsonl", ending)
     assert run_stage("generate", finished)
 
     assert not run_stage("generate", finished)
 
 
-def test_a_decisions_file_with_windows_line_endings_and_a_blank_last_line_is_followed(
-    finished: Path,
-) -> None:
+@pytest.mark.parametrize("ending", list(ENDINGS))
+def test_a_decisions_file_with_other_line_endings_is_followed(finished: Path, ending: str) -> None:
     sample_id = str(read_jsonl(finished / "judged.jsonl")[0]["id"])
     decision = json.dumps({"sample_id": sample_id, "verdict": "reject", "note": "wrong"})
-    (finished / REVIEWS).write_bytes((decision + "\r\n\r\n").encode())
+    (finished / REVIEWS).write_bytes(ENDINGS[ending](decision + "\n").encode())
     os.utime(finished / REVIEWS, ns=(LONG_AGO, LONG_AGO))
 
     assert stages.export(finished)

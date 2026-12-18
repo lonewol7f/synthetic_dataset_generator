@@ -172,6 +172,28 @@ def test_a_stop_while_old_progress_is_replaced_leaves_nothing_for_the_old_chunks
     assert generate_calls(prepared) == whole
 
 
+def cut_progress(path: Path) -> None:
+    data = path.read_bytes()
+    path.write_bytes(data[: len(data) // 2])
+
+
+def test_an_interrupted_generate_with_progress_cut_in_the_middle_of_a_line_starts_again(
+    prepared: Path, whole: int
+) -> None:
+    stop_generate(prepared)
+    cut_progress(prepared / "generate.progress.jsonl")
+
+    assert generate_calls(prepared) == whole
+
+
+def test_an_interrupted_judge_with_progress_cut_in_the_middle_of_a_line_starts_again(
+    judging: Path,
+) -> None:
+    cut_progress(judging / "judge.progress.jsonl")
+
+    assert judge_calls(judging) == samples_to_judge(judging)
+
+
 def before_this_version(run_dir: Path) -> None:
     """What the previous version left: no digests beside the progress."""
     for path in run_dir.glob("*.progress.inputs.json"):

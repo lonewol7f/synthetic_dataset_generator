@@ -138,7 +138,7 @@ def test_an_interrupted_score_leaves_no_old_failures_file_to_pass_for_current(
     assert not (tmp_path / "answers.score" / "failures.md").exists()
 
 
-def test_a_verdict_whose_id_left_the_benchmark_is_left_out_without_a_crash(
+def test_a_verdict_whose_id_left_the_benchmark_is_judged_again_and_left_out(
     tmp_path: Path,
 ) -> None:
     setup = Setup(tmp_path, [sample(1), sample(2)])
@@ -151,8 +151,9 @@ def test_a_verdict_whose_id_left_the_benchmark_is_left_out_without_a_crash(
     )
     keep_as_finished(setup, tmp_path / "answers.score")
 
-    setup.run([])
+    _, backend = setup.run([verdict(False)])
 
+    assert len(backend.prompts) == 1
     text = failures_text(tmp_path)
     assert "Question 1?" in text and "Question 2?" not in text
 

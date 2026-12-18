@@ -173,8 +173,7 @@ def _retrieval(
         found = found_in(given.retrieved, sample.chunk_text, overlap)
         figures.total += 1
         figures.retrieved += found
-        saved = verdict_by_id.get(sample.id)  # old saved verdicts can lack a sample
-        if saved is not None and saved.verdict == "not_correct":
+        if verdict_by_id[sample.id].verdict == "not_correct":
             if found:
                 figures.wrong_with_source += 1
             else:
@@ -190,6 +189,19 @@ def input_digests(benchmark_digest: str, answers_digest: str, judge: ModelConfig
         "answers": answers_digest,
         "judge": digest_of(json.dumps(settings, sort_keys=True).encode()),
     }
+
+
+def _finished_verdicts(path: Path, samples: list[ExportedSample]) -> list[AnswerVerdict] | None:
+    """The saved verdicts of a finished score, or `None` when the file is damaged.
+
+    Damaged is: a line that can't be read, or not exactly one verdict for each sample.
+    """
+    try:
+        verdicts = read_jsonl(path, AnswerVerdict)
+    except (OSError, ValueError):  # not UTF-8, or a line that isn't a verdict
+        return None
+    wanted = Counter(sample.id for sample in samples)
+    return verdicts if Counter(v.id for v in verdicts) == wanted else None
 
 
 def score(
@@ -222,8 +234,11 @@ def score(
     client = client.with_budget(budget)
     out_dir = out or answers.parent / f"{answers.stem}.score"
     digests = input_digests(benchmark_digest, answers_digest, loaded.judge)
+    finished = None
     if not force and (out_dir / VERDICTS).exists() and inputs_unchanged(out_dir, STAGE, digests):
-        verdicts = read_jsonl(out_dir / VERDICTS, AnswerVerdict)
+        finished = _finished_verdicts(out_dir / VERDICTS, samples)
+    if finished is not None:
+        verdicts = finished
     else:
         saved = Progress.saved(
             out_dir, STAGE, digests=digests, force=force, unit=AnswerVerdict, key=_verdict_id
@@ -241,11 +256,16 @@ def score(
         try:
             verdicts = _judge_all(samples, answers_by_id, client, progress)
         except MaxCallsReached as err:
+            again = (
+                "Run the command again without --force to continue"
+                if force
+                else "Run the same command again to continue"
+            )
             raise MaxCallsReached(
                 f"Reached max_calls ({loaded.max_calls}) after {budget.used} model calls. "
-                f"The verdicts made so far are saved in {progress.path}. Run the same command "
-                "again to continue; the budget restarts. The saved verdicts are also kept "
-                "when max_calls is raised in the config file."
+                f"The verdicts made so far are saved in {progress.path}. {again}; the budget "
+                "restarts. The saved verdicts are also kept when max_calls is raised in the "
+                "config file."
             ) from err
         write_jsonl(out_dir / VERDICTS, verdicts)
         progress.finish()

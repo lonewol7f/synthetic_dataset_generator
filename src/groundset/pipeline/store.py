@@ -188,6 +188,32 @@ def _reusable(
     )
 
 
+def _read_progress(
+    directory: Path,
+    stage: str,
+    digests: Mapping[str, str],
+    dated_inputs: Sequence[Path] | None,
+    force: bool,
+    unit: type[Unit],
+    key: Callable[[Unit], str],
+) -> dict[str, Unit] | None:
+    """The saved units by key, or `None` when nothing in the file may be reused.
+
+    That is so when `_reusable` says no, or when any line can't be read or the last line has
+    no line end: such a last line may read well, but `Progress.add` would put the next unit
+    on the same line.
+    """
+    if not _reusable(directory, stage, digests, dated_inputs, force):
+        return None
+    try:
+        text = _progress_path(directory, stage).read_text()
+        if text and not text.endswith(("\n", "\r")):
+            return None
+        return {key(item): item for item in parse_jsonl(text, unit)}
+    except (OSError, ValueError):  # not UTF-8, or a line that isn't a unit
+        return None
+
+
 class Progress(Generic[Unit]):
     """Units a stage finished, kept in a file beside its output so an interrupted stage can resume.
 
@@ -209,16 +235,9 @@ class Progress(Generic[Unit]):
     ) -> None:
         self.path = _progress_path(directory, stage)
         self._record = (directory, _progress_record_stage(stage))
-        self.done = self.saved(
-            directory,
-            stage,
-            digests=digests,
-            dated_inputs=dated_inputs,
-            force=force,
-            unit=unit,
-            key=key,
-        )
-        if not _reusable(directory, stage, digests, dated_inputs, force):
+        units = _read_progress(directory, stage, digests, dated_inputs, force, unit, key)
+        self.done = units or {}
+        if units is None:
             self.path.unlink(missing_ok=True)
         save_input_record(*self._record, digests)  # after old progress is gone, before any unit
 
@@ -234,9 +253,7 @@ class Progress(Generic[Unit]):
         key: Callable[[Unit], str],
     ) -> dict[str, Unit]:
         """The units that would be reused, by key. Changes nothing, so it is safe before asking."""
-        if not _reusable(directory, stage, digests, dated_inputs, force):
-            return {}
-        return {key(item): item for item in read_jsonl(_progress_path(directory, stage), unit)}
+        return _read_progress(directory, stage, digests, dated_inputs, force, unit, key) or {}
 
     def add(self, unit: Unit) -> None:
         with self.path.open("a") as handle:

@@ -31,9 +31,16 @@ def write_jsonl(path: Path, items: Sequence[BaseModel]) -> None:
     write_text(path, jsonl_text(items))
 
 
+def split_lines(text: str) -> list[str]:
+    """Split at Windows, lone carriage return and Unix line ends, as reading as text does.
+
+    Not `splitlines`: it also splits at U+2028 and U+0085 inside a string.
+    """
+    return text.replace("\r\n", "\n").replace("\r", "\n").split("\n")
+
+
 def parse_jsonl(text: str, model: type[Model]) -> list[Model]:
-    """Split on newlines only: `splitlines` also splits at U+2028 and U+0085 inside a string."""
-    return [model.model_validate_json(line) for line in text.split("\n") if line]
+    return [model.model_validate_json(line) for line in split_lines(text) if line]
 
 
 def read_jsonl(path: Path, model: type[Model]) -> list[Model]:

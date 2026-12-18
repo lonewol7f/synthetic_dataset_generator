@@ -5,7 +5,7 @@ from pathlib import Path
 from pydantic import BaseModel, ConfigDict, ValidationError, field_validator
 
 from groundset.pipeline.records import ExportedSample
-from groundset.pipeline.store import digest_of
+from groundset.pipeline.store import digest_of, split_lines
 
 
 class AnswersFileError(Exception):
@@ -33,14 +33,10 @@ class PipelineAnswer(BaseModel):
 
 
 def _numbered_lines(path: Path) -> tuple[list[tuple[int, str]], str]:
-    """The numbered non-blank lines and the digest of the bytes they came from, in one read.
-
-    Split on newlines only: `splitlines` also splits at U+2028 and U+0085 inside a string.
-    """
+    """The numbered non-blank lines and the digest of the bytes they came from, in one read."""
     data = path.read_bytes()
     text = data.decode("utf-8-sig")  # some Windows tools start a file with a mark
-    text = text.replace("\r\n", "\n").replace("\r", "\n")  # as `read_text` did
-    lines = [(n, line) for n, line in enumerate(text.split("\n"), start=1) if line.strip()]
+    lines = [(n, line) for n, line in enumerate(split_lines(text), start=1) if line.strip()]
     return lines, digest_of(data)
 
 

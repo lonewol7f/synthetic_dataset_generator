@@ -13,23 +13,17 @@ from groundset.models.stub import StubBackend
 from groundset.pipeline import stages
 from groundset.pipeline.runner import run
 from groundset.pipeline.stages import MissingInputError
-from tests.pipeline.conftest import LONG_AGO, judge_reply, make_config, newer, read_jsonl, reply
+from tests.pipeline.conftest import (
+    LONG_AGO,
+    QUESTIONS,
+    judge_reply,
+    make_config,
+    newer,
+    read_jsonl,
+    reply,
+)
 
-QUESTIONS = ["How long to boil?", "What happens when lifted?", "How often to descale?"]
 REVIEWS = "review_decisions.jsonl"
-
-
-@pytest.fixture
-def finished(kettle: Path, tmp_path: Path) -> Path:
-    run_dir = tmp_path / "run-1"
-    run(
-        make_config(),
-        [kettle],
-        ModelClient(StubBackend([reply(q, f"Answer {i}") for i, q in enumerate(QUESTIONS)])),
-        run_dir,
-        judge_client=ModelClient(StubBackend([judge_reply()] * 3)),
-    )
-    return run_dir
 
 
 def ids_of(run_dir: Path) -> list[str]:

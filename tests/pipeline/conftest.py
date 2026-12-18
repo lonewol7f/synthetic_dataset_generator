@@ -7,6 +7,7 @@ import pytest
 from groundset.config import Config, ModelConfig
 from groundset.models.client import ModelClient
 from groundset.models.stub import StubBackend
+from groundset.pipeline.runner import run
 
 FIXTURES = Path(__file__).parent.parent / "fixtures" / "docs"
 
@@ -39,7 +40,25 @@ def make_config(**overrides: object) -> Config:
 
 
 def read_jsonl(path: Path) -> list[dict[str, object]]:
-    return [json.loads(line) for line in path.read_text().splitlines()]
+    """Records split on newlines only: `splitlines` would split at a raw U+2028 in a string."""
+    return [json.loads(line) for line in path.read_text(encoding="utf-8").split("\n") if line]
+
+
+QUESTIONS = ["How long to boil?", "What happens when lifted?", "How often to descale?"]
+
+
+@pytest.fixture
+def finished(kettle: Path, tmp_path: Path) -> Path:
+    """A finished run with three chunks and three different samples in every file."""
+    run_dir = tmp_path / "run-1"
+    run(
+        make_config(),
+        [kettle],
+        ModelClient(StubBackend([reply(q, f"Answer {i}") for i, q in enumerate(QUESTIONS)])),
+        run_dir,
+        judge_client=ModelClient(StubBackend([judge_reply()] * 3)),
+    )
+    return run_dir
 
 
 def reply(question: str, answer: str) -> str:

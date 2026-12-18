@@ -10,12 +10,13 @@ from groundset.pipeline.dedup import dedup as dedup_samples
 from groundset.pipeline.export import OUTPUTS, to_exported, write_export
 from groundset.pipeline.generate import generate_samples
 from groundset.pipeline.judge import judge_samples
-from groundset.pipeline.records import Chunk, JudgedSample, ProgressUnit, Sample
+from groundset.pipeline.records import Chunk, ExportedSample, JudgedSample, ProgressUnit, Sample
 from groundset.pipeline.review import REVIEWS, parse_decisions, review_rejections
 from groundset.pipeline.seeds import load_seeds
 from groundset.pipeline.store import (
     MISSING_FILE,
     STAGES_BEFORE_JUDGED,
+    Model,
     Progress,
     StageInput,
     digest_of,
@@ -29,7 +30,9 @@ from groundset.pipeline.store import (
     replace_rejected,
     require,
     require_chunks,
+    require_records,
     save_input_record,
+    saved_records,
     stage_finished,
     write_jsonl,
     write_text,
@@ -84,10 +87,17 @@ def _load(run_dir: Path, role: str, filename: str, earlier_stage: str) -> StageI
     return StageInput(role, run_dir / filename, (run_dir / filename).read_bytes())
 
 
+def _load_records(
+    run_dir: Path, role: str, filename: str, earlier_stage: str, model: type[Model]
+) -> tuple[StageInput, list[Model]]:
+    item = _load(run_dir, role, filename, earlier_stage)
+    return item, require_records(run_dir, filename, item.data, model, earlier_stage)
+
+
 def generate(config: Config, client: ModelClient, run_dir: Path, *, force: bool = False) -> bool:
     chunk_input = _load(run_dir, "chunks", CHUNKS, "ingest")
     inputs = [chunk_input]
-    if not force and stage_finished(run_dir, "generate", run_dir / GENERATED, inputs):
+    if not force and stage_finished(run_dir, "generate", run_dir / GENERATED, inputs, Sample):
         return False
     chunks = parse_jsonl(chunk_input.data.decode(), Chunk)
     mark_unfinished(run_dir, "generate")  # a stop from here on must not pass for finished
@@ -111,11 +121,10 @@ def generate(config: Config, client: ModelClient, run_dir: Path, *, force: bool 
 
 
 def dedup(config: Config, run_dir: Path, *, force: bool = False) -> bool:
-    sample_input = _load(run_dir, "generated", GENERATED, "generate")
+    sample_input, samples = _load_records(run_dir, "generated", GENERATED, "generate", Sample)
     inputs = [sample_input]
-    if not force and stage_finished(run_dir, "dedup", run_dir / DEDUPED, inputs):
+    if not force and stage_finished(run_dir, "dedup", run_dir / DEDUPED, inputs, Sample):
         return False
-    samples = parse_jsonl(sample_input.data.decode(), Sample)
     mark_unfinished(run_dir, "dedup")
     kept, rejected = dedup_samples(
         samples, config.dedup_threshold, config.embedding_model, load_seeds(config.seed_file)
@@ -139,13 +148,12 @@ def _unfinish_exports(run_dir: Path) -> None:
 
 
 def judge(config: Config, client: ModelClient, run_dir: Path, *, force: bool = False) -> bool:
-    sample_input = _load(run_dir, "deduped", DEDUPED, "dedup")
+    sample_input, samples = _load_records(run_dir, "deduped", DEDUPED, "dedup", Sample)
     chunk_input = _load(run_dir, "chunks", CHUNKS, "ingest")
     inputs = [sample_input, chunk_input]
-    if not force and stage_finished(run_dir, "judge", run_dir / JUDGED, inputs):
+    if not force and stage_finished(run_dir, "judge", run_dir / JUDGED, inputs, JudgedSample):
         return False
     chunks = parse_jsonl(chunk_input.data.decode(), Chunk)
-    samples = parse_jsonl(sample_input.data.decode(), Sample)
     require_chunks(run_dir, samples, chunks, DEDUPED, CHUNKS, ["generate", "dedup"])
     mark_unfinished(run_dir, "judge")
     progress = Progress(
@@ -173,26 +181,42 @@ def export(
     run_dir: Path, formats: Sequence[ExportFormat] = ("jsonl",), *, force: bool = False
 ) -> bool:
     names = list(dict.fromkeys(["jsonl", *formats]))
-    judged_input = _load(run_dir, "judged", JUDGED, "judge")
+    judged_input, judged = _load_records(run_dir, "judged", JUDGED, "judge", JudgedSample)
     chunk_input = _load(run_dir, "chunks", CHUNKS, "ingest")
     reviews = (run_dir / REVIEWS).read_bytes() if (run_dir / REVIEWS).exists() else None
     digests = input_digests([judged_input, chunk_input])
     digests["reviews"] = MISSING_FILE if reviews is None else digest_of(reviews)
 
+    def wanted_ids() -> list[str]:  # reads the decisions only when asked
+        rejected = {r.sample_id for r in review_rejections(judged, parse_decisions(reviews))}
+        return sorted(sample.id for sample in judged if sample.id not in rejected)
+
+    def benchmark_ids() -> list[str] | None:
+        records = saved_records(run_dir / EXPORT, ExportedSample)
+        return None if records is None else sorted(record.id for record in records)
+
     def finished(name: ExportFormat) -> bool:
         output = EXPORT_DIR / OUTPUTS[name]
 
         def dated() -> bool:  # an export made before records, with its tie on the decisions
-            return _is_current(run_dir, output, JUDGED, CHUNKS) and not _reviewed_since(
-                run_dir, output
+            ids = benchmark_ids()  # readable: it may be reviewed, so only an empty one is damage
+            damaged = name == "jsonl" and (ids is None or (not ids and bool(wanted_ids())))
+            return _is_current(run_dir, output, JUDGED, CHUNKS) and not (
+                _reviewed_since(run_dir, output) or damaged
             )
 
-        return output_finished(run_dir, _export_record(name), run_dir / output, digests, dated)
+        def undamaged() -> bool:  # csv and parquet are never empty; the HF folder isn't checked
+            if name == "jsonl":
+                return benchmark_ids() == wanted_ids()
+            return name == "hf" or (run_dir / output).stat().st_size > 0
+
+        return output_finished(
+            run_dir, _export_record(name), run_dir / output, digests, dated, undamaged
+        )
 
     if not force and all(finished(name) for name in names):
         return False
     chunks = parse_jsonl(chunk_input.data.decode(), Chunk)
-    judged = parse_jsonl(judged_input.data.decode(), JudgedSample)
     decisions = parse_decisions(reviews)
     require_chunks(run_dir, judged, chunks, JUDGED, CHUNKS, STAGES_BEFORE_JUDGED)
     for name in names:

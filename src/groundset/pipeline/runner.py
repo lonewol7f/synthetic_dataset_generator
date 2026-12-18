@@ -10,8 +10,8 @@ from groundset.models.budget import CallBudget
 from groundset.models.client import ModelClient
 from groundset.pipeline import stages
 from groundset.pipeline.chunk import SOURCE_SUFFIXES
-from groundset.pipeline.records import ExportedSample, JudgedSample, RejectedSample
-from groundset.pipeline.store import REJECTED, read_jsonl
+from groundset.pipeline.records import ExportedSample, JudgedSample
+from groundset.pipeline.store import read_jsonl, read_rejected
 
 
 class RunResult(BaseModel):
@@ -69,7 +69,7 @@ def _mix_warnings(config: Config, achieved: dict[str, float]) -> list[str]:
 
 def _rejected_counts(run_dir: Path) -> dict[str, dict[str, int]]:
     counts: dict[str, Counter[str]] = {}
-    for item in read_jsonl(run_dir / REJECTED, RejectedSample):
+    for item in read_rejected(run_dir):
         counts.setdefault(item.stage, Counter())[item.reason] += 1
     return {stage: dict(reasons) for stage, reasons in counts.items()}
 

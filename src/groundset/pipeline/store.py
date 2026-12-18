@@ -60,6 +60,33 @@ def require(run_dir: Path, filename: str | Path, earlier_stage: str) -> None:
 STAGES_BEFORE_JUDGED = ("generate", "dedup", "judge")  # what makes `judged.jsonl` and the chunks
 
 
+def records_of(data: bytes, model: type[Model]) -> list[Model] | None:
+    """The records, or None when a line can't be read; an empty or edited file still reads."""
+    try:
+        return parse_jsonl(data.decode(), model)
+    except ValueError:  # not UTF-8, not JSON, or the wrong shape
+        return None
+
+
+def saved_records(path: Path, model: type[Model]) -> list[Model] | None:
+    try:
+        return records_of(path.read_bytes(), model)
+    except OSError:
+        return None
+
+
+def require_records(
+    run_dir: Path, filename: str, data: bytes, model: type[Model], earlier_stage: str
+) -> list[Model]:
+    records = records_of(data, model)
+    if records is None:
+        raise MissingInputError(
+            f"{run_dir / filename} can't be read: it is not text, or a line is not a complete "
+            f"record. Run `groundset {earlier_stage}` on {run_dir} first."
+        )
+    return records
+
+
 def require_chunks(
     run_dir: Path,
     samples: Iterable[Sample],
@@ -161,36 +188,59 @@ def output_finished(
     output: Path,
     digests: Mapping[str, str],
     dated_current: Callable[[], bool],
+    undamaged: Callable[[], bool] = lambda: True,
 ) -> bool:
     """Whether an output was made from inputs with these digests.
 
-    An output with no record at all was made before records existed: it keeps the date rule
-    (`dated_current`) until the stage runs again. A record that is unfinished or unreadable
-    counts as changed inputs, and so does a missing output.
+    With no record (made before records) `dated_current` decides, damage included. An unfinished
+    or unreadable record, a missing output and a damaged one (`undamaged`) count as changed.
     """
     if not output.exists():
         return False
     record = read_input_record(directory, stage)
     if record == "missing":
         return dated_current()
-    return record == dict(digests)
+    return record == dict(digests) and undamaged()
 
 
-def stage_finished(directory: Path, stage: str, output: Path, inputs: Sequence[StageInput]) -> bool:
-    """A stage whose inputs are all required files: the date rule covers every input."""
+def stage_finished(
+    directory: Path, stage: str, output: Path, inputs: Sequence[StageInput], model: type[Model]
+) -> bool:
+    """A stage whose inputs are all required files; an output not made of `model` is damaged."""
     paths = [item.path for item in inputs]
+
+    def readable() -> bool:
+        return saved_records(output, model) is not None
+
     return output_finished(
-        directory, stage, output, input_digests(inputs), lambda: is_current(output, *paths)
+        directory,
+        stage,
+        output,
+        input_digests(inputs),
+        lambda: is_current(output, *paths) and readable(),
+        readable,
     )
+
+
+def read_rejected(run_dir: Path) -> list[RejectedSample]:
+    """Every rejected sample that can be read; a line that can't be adds none, nor does no file."""
+    try:
+        text = (run_dir / REJECTED).read_bytes().decode("utf-8", "surrogateescape")
+    except OSError:
+        return []
+    records = []
+    for line in split_lines(text.removeprefix("\ufeff")):
+        try:
+            records.append(RejectedSample.model_validate_json(line))
+        except ValueError:  # blank, not UTF-8, cut, or the wrong shape
+            continue
+    return records
 
 
 def replace_rejected(run_dir: Path, stage: str, items: Sequence[RejectedSample]) -> None:
     """Rejected samples from every stage share one file; a stage replaces only its own."""
-    path = run_dir / REJECTED
-    others = (
-        [r for r in read_jsonl(path, RejectedSample) if r.stage != stage] if path.exists() else []
-    )
-    write_jsonl(path, [*others, *items])
+    others = [r for r in read_rejected(run_dir) if r.stage != stage]
+    write_jsonl(run_dir / REJECTED, [*others, *items])
 
 
 def _progress_path(directory: Path, stage: str) -> Path:

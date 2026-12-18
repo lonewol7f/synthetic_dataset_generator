@@ -54,7 +54,7 @@ def finished(kettle: Path, tmp_path: Path) -> Path:
     run(
         make_config(),
         [kettle],
-        ModelClient(StubBackend([reply(q, f"Answer {i}") for i, q in enumerate(QUESTIONS)])),
+        ModelClient(StubBackend(GENERATION_REPLIES)),
         run_dir,
         judge_client=ModelClient(StubBackend([judge_reply()] * 3)),
     )
@@ -63,6 +63,9 @@ def finished(kettle: Path, tmp_path: Path) -> Path:
 
 def reply(question: str, answer: str) -> str:
     return json.dumps({"samples": [{"question": question, "answer": answer}]})
+
+
+GENERATION_REPLIES = [reply(q, f"Answer {i}") for i, q in enumerate(QUESTIONS)]
 
 
 def judge_reply(faithfulness: int = 5, clarity: int = 5, answer_correctness: int = 5) -> str:

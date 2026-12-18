@@ -12,9 +12,8 @@ from groundset.models.stub import StubBackend
 from groundset.pipeline import stages
 from groundset.pipeline.runner import run
 from groundset.pipeline.stages import MissingInputError
-from tests.pipeline.conftest import judge_reply, make_config, reply
+from tests.pipeline.conftest import DAMAGE, LONG_AGO, judge_reply, make_config, newer, reply
 
-LONG_AGO = 1_000_000_000 * 10**9
 ORDER = ["generate", "dedup", "judge"]
 FILES = {"chunks": "chunks.jsonl", "generated": "generated.jsonl", "deduped": "deduped.jsonl"}
 
@@ -53,11 +52,6 @@ def change_with_older_date(path: Path) -> None:
         row["text" if "text" in row else "question"] += " changed"
     path.write_text("".join(json.dumps(row) + "\n" for row in rows))
     os.utime(path, ns=(LONG_AGO, LONG_AGO))
-
-
-def newer(path: Path) -> None:
-    later = path.stat().st_mtime_ns + 10_000_000_000
-    os.utime(path, ns=(later, later))
 
 
 READS = [
@@ -128,9 +122,6 @@ def test_chunks_changed_while_generate_is_working_make_the_next_generate_run_aga
     assert stages.generate(make_config(), ModelClient(backend), finished, force=True)
 
     assert call("generate", finished)[0]
-
-
-DAMAGE = [b"", b'{"finished": tr', b"\xff\xfe\x00 not text", b'{"finished": true}', b"[]"]
 
 
 @pytest.mark.parametrize("damage", DAMAGE)

@@ -129,7 +129,7 @@ groundset judge runs/RUN
 groundset export runs/RUN --format csv
 ```
 
-Stages that already finished are skipped. `--force` on a stage command reruns that stage and everything after it; on `run` it reruns every stage. `groundset run ./docs --run-dir runs/RUN` resumes a run. Text PDFs only: a page without extractable text stops the run and names the file and page, since there is no OCR.
+`ingest` is skipped once the chunks exist, so a changed document, seed file or config needs a new run or `--force` on `run`. Every later finished stage is skipped while the run directory files it reads have the same contents as when it ran; file dates do not matter, and an interrupted `generate` or `judge` continues only under the same rule. Changed review decisions change the next export. `--force` on a stage command does that stage again, and the later stages run again only if its output changed; `--force` on `run` does every stage again. `groundset run ./docs --run-dir runs/RUN` resumes a run. Text PDFs only: a page without extractable text stops the run and names the file and page, since there is no OCR.
 
 ## Config
 

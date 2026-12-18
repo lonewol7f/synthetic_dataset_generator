@@ -1,4 +1,5 @@
 import json
+import os
 from pathlib import Path
 
 import pytest
@@ -8,6 +9,15 @@ from groundset.models.client import ModelClient
 from groundset.models.stub import StubBackend
 
 FIXTURES = Path(__file__).parent.parent / "fixtures" / "docs"
+
+LONG_AGO = 1_000_000_000 * 10**9  # a file date older than anything a run writes
+DAMAGE = [b"", b'{"finished": tr', b"\xff\xfe\x00 not text", b'{"finished": true}', b"[]"]
+
+
+def newer(path: Path) -> None:
+    """Give the file a date later than it has, without changing its contents."""
+    later = path.stat().st_mtime_ns + 10_000_000_000
+    os.utime(path, ns=(later, later))
 
 
 @pytest.fixture

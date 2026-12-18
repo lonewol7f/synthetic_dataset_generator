@@ -104,6 +104,18 @@ def test_the_score_section_describes_contents_and_not_dates_and_that_max_calls_c
     assert "`--force`" in text
 
 
+def test_the_quick_start_describes_skipped_stages_by_contents_and_force_by_changed_output() -> None:
+    text = section("Quick start")
+
+    assert "same contents" in text
+    assert "`ingest` is skipped once the chunks exist" in text
+    assert "newer" not in text
+    assert "changed review decisions" in text
+    assert "again only if its output changed" in text
+    assert "`--force` on `run` does every stage again" in text
+    assert "--run-dir runs/run` resumes a run" in text
+
+
 def test_the_score_section_says_scores_are_opinions_and_how_to_check_them() -> None:
     text = section("Score your pipeline")
 

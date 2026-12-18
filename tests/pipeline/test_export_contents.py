@@ -13,9 +13,8 @@ from groundset.models.stub import StubBackend
 from groundset.pipeline import stages
 from groundset.pipeline.runner import run
 from groundset.pipeline.stages import MissingInputError
-from tests.pipeline.conftest import judge_reply, make_config, read_jsonl, reply
+from tests.pipeline.conftest import LONG_AGO, judge_reply, make_config, newer, read_jsonl, reply
 
-LONG_AGO = 1_000_000_000 * 10**9
 QUESTIONS = ["How long to boil?", "What happens when lifted?", "How often to descale?"]
 REVIEWS = "review_decisions.jsonl"
 
@@ -45,11 +44,6 @@ def decide(run_dir: Path, *decisions: dict[str, str]) -> None:
 
 def old_date(path: Path) -> None:
     os.utime(path, ns=(LONG_AGO, LONG_AGO))
-
-
-def newer(path: Path) -> None:
-    later = path.stat().st_mtime_ns + 10_000_000_000
-    os.utime(path, ns=(later, later))
 
 
 def exported_ids(run_dir: Path) -> list[str]:

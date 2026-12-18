@@ -101,7 +101,13 @@ def generate(config: Config, client: ModelClient, run_dir: Path, *, force: bool 
     chunks = parse_jsonl(chunk_input.data.decode(), Chunk)
     mark_unfinished(run_dir, "generate")  # a stop from here on must not pass for finished
     progress = Progress(
-        run_dir, "generate", run_dir / CHUNKS, force=force, unit=ProgressUnit, key=_unit_key
+        run_dir,
+        "generate",
+        digests=input_digests(inputs),
+        dated_inputs=[item.path for item in inputs],
+        force=force,
+        unit=ProgressUnit,
+        key=_unit_key,
     )
     samples, rejected = generate_samples(
         chunks, client, config, load_seeds(config.seed_file), progress.done, progress.add
@@ -151,7 +157,13 @@ def judge(config: Config, client: ModelClient, run_dir: Path, *, force: bool = F
     samples = parse_jsonl(sample_input.data.decode(), Sample)
     mark_unfinished(run_dir, "judge")
     progress = Progress(
-        run_dir, "judge", run_dir / DEDUPED, force=force, unit=ProgressUnit, key=_unit_key
+        run_dir,
+        "judge",
+        digests=input_digests(inputs),
+        dated_inputs=[item.path for item in inputs],
+        force=force,
+        unit=ProgressUnit,
+        key=_unit_key,
     )
     judged, rejected = judge_samples(samples, chunks, client, config, progress.done, progress.add)
     replace_rejected(run_dir, "judge", rejected)

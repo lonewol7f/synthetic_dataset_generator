@@ -11,20 +11,25 @@ from groundset.pipeline.export import OUTPUTS, to_exported, write_export
 from groundset.pipeline.generate import generate_samples
 from groundset.pipeline.judge import judge_samples
 from groundset.pipeline.records import Chunk, JudgedSample, ProgressUnit, Sample
-from groundset.pipeline.review import REVIEWS, load_decisions, review_rejections
+from groundset.pipeline.review import REVIEWS, parse_decisions, review_rejections
 from groundset.pipeline.seeds import load_seeds
 from groundset.pipeline.store import (
+    MISSING_FILE,
     Progress,
     StageInput,
+    digest_of,
     input_digests,
     is_current,
+    jsonl_text,
     mark_unfinished,
+    output_finished,
     parse_jsonl,
-    read_jsonl,
+    read_input_record,
     replace_rejected,
     save_input_record,
     stage_finished,
     write_jsonl,
+    write_text,
 )
 
 CONFIG = "config.yaml"
@@ -124,6 +129,18 @@ def dedup(config: Config, run_dir: Path, *, force: bool = False) -> bool:
     return True
 
 
+def _export_record(name: ExportFormat) -> str:
+    """Each exported format has its own record, `export.<format>.inputs.json`, outside `export/`."""
+    return f"export.{name}"
+
+
+def _unfinish_exports(run_dir: Path) -> None:
+    """Every export that has a record must run again, to write the review rejections back."""
+    for name in OUTPUTS:
+        if read_input_record(run_dir, _export_record(name)) != "missing":
+            mark_unfinished(run_dir, _export_record(name))
+
+
 def judge(config: Config, client: ModelClient, run_dir: Path, *, force: bool = False) -> bool:
     sample_input = _load(run_dir, "deduped", DEDUPED, "dedup")
     chunk_input = _load(run_dir, "chunks", CHUNKS, "ingest")
@@ -138,8 +155,11 @@ def judge(config: Config, client: ModelClient, run_dir: Path, *, force: bool = F
     )
     judged, rejected = judge_samples(samples, chunks, client, config, progress.done, progress.add)
     replace_rejected(run_dir, "judge", rejected)
-    replace_rejected(run_dir, "review", [])  # about the old verdicts; export writes them again
-    write_jsonl(run_dir / JUDGED, judged)
+    text = jsonl_text(judged)
+    if not (run_dir / JUDGED).exists() or (run_dir / JUDGED).read_bytes() != text.encode():
+        _unfinish_exports(run_dir)  # first: the rejections are gone only if export runs again
+        replace_rejected(run_dir, "review", [])
+    write_text(run_dir / JUDGED, text)
     progress.finish()
     save_input_record(run_dir, "judge", input_digests(inputs))
     return True
@@ -148,17 +168,32 @@ def judge(config: Config, client: ModelClient, run_dir: Path, *, force: bool = F
 def export(
     run_dir: Path, formats: Sequence[ExportFormat] = ("jsonl",), *, force: bool = False
 ) -> bool:
-    outputs = [EXPORT_DIR / OUTPUTS[name] for name in dict.fromkeys(["jsonl", *formats])]
-    current = all(
-        _is_current(run_dir, output, JUDGED) and not _reviewed_since(run_dir, output)
-        for output in outputs
-    )
-    if current and not force:
+    names = list(dict.fromkeys(["jsonl", *formats]))
+    judged_input = _load(run_dir, "judged", JUDGED, "judge")
+    chunk_input = _load(run_dir, "chunks", CHUNKS, "ingest")
+    reviews = (run_dir / REVIEWS).read_bytes() if (run_dir / REVIEWS).exists() else None
+    digests = input_digests([judged_input, chunk_input])
+    digests["reviews"] = MISSING_FILE if reviews is None else digest_of(reviews)
+
+    def finished(name: ExportFormat) -> bool:
+        output = EXPORT_DIR / OUTPUTS[name]
+
+        def dated() -> bool:  # an export made before records, with its tie on the decisions
+            return _is_current(run_dir, output, JUDGED, CHUNKS) and not _reviewed_since(
+                run_dir, output
+            )
+
+        return output_finished(run_dir, _export_record(name), run_dir / output, digests, dated)
+
+    if not force and all(finished(name) for name in names):
         return False
-    require(run_dir, JUDGED, "judge")
-    chunks = read_jsonl(run_dir / CHUNKS, Chunk)
-    judged = read_jsonl(run_dir / JUDGED, JudgedSample)
-    decisions = load_decisions(run_dir)
+    chunks = parse_jsonl(chunk_input.data.decode(), Chunk)
+    judged = parse_jsonl(judged_input.data.decode(), JudgedSample)
+    decisions = parse_decisions(reviews)
+    for name in names:
+        mark_unfinished(run_dir, _export_record(name))
     replace_rejected(run_dir, "review", review_rejections(judged, decisions))
     write_export(to_exported(judged, chunks, decisions), run_dir / EXPORT_DIR, formats)
+    for name in names:
+        save_input_record(run_dir, _export_record(name), digests)
     return True

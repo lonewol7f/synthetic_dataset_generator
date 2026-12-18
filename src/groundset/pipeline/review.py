@@ -3,7 +3,7 @@ from pathlib import Path
 from pydantic import BaseModel, model_validator
 
 from groundset.pipeline.records import Chunk, JudgedSample, RejectedSample, Verdict
-from groundset.pipeline.store import read_jsonl
+from groundset.pipeline.store import parse_jsonl, read_jsonl
 
 REVIEWS = "review_decisions.jsonl"
 
@@ -32,12 +32,16 @@ class ReviewItem(BaseModel):
     decision: ReviewDecision | None
 
 
-def load_decisions(run_dir: Path) -> dict[str, ReviewDecision]:
-    """Decisions by sample id; when a sample has several, the last one wins."""
-    path = run_dir / REVIEWS
-    if not path.exists():
+def parse_decisions(data: bytes | None) -> dict[str, ReviewDecision]:
+    """Decisions by sample id from the file's bytes (None: no file); the last one wins."""
+    if data is None:
         return {}
-    return {d.sample_id: d for d in read_jsonl(path, ReviewDecision)}
+    return {d.sample_id: d for d in parse_jsonl(data.decode(), ReviewDecision)}
+
+
+def load_decisions(run_dir: Path) -> dict[str, ReviewDecision]:
+    path = run_dir / REVIEWS
+    return parse_decisions(path.read_bytes() if path.exists() else None)
 
 
 def save_decision(run_dir: Path, decision: ReviewDecision) -> None:

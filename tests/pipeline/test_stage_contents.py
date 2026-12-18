@@ -229,9 +229,10 @@ def test_in_a_run_directory_from_before_records_each_input_of_a_stage_counts_by_
 def test_saved_records_hold_only_digests_and_stay_outside_export(finished: Path) -> None:
     records = sorted(finished.rglob("*.inputs.json"))
 
-    assert [r.name for r in records] == sorted(f"{stage}.inputs.json" for stage in ORDER)
+    names = [*ORDER, "export.jsonl"]
+    assert [r.name for r in records] == sorted(f"{stage}.inputs.json" for stage in names)
     for record in records:
         saved = json.loads(record.read_text())
         assert record.parent == finished
         assert saved["finished"] is True
-        assert all(re.fullmatch("[0-9a-f]{64}", d) for d in saved["digests"].values())
+        assert all(re.fullmatch("[0-9a-f]{64}|missing", d) for d in saved["digests"].values())

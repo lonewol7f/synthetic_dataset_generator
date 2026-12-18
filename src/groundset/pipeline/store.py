@@ -23,8 +23,12 @@ def write_text(path: Path, text: str) -> None:
     os.replace(temp, path)
 
 
+def jsonl_text(items: Sequence[BaseModel]) -> str:
+    return "".join(item.model_dump_json() + "\n" for item in items)
+
+
 def write_jsonl(path: Path, items: Sequence[BaseModel]) -> None:
-    write_text(path, "".join(item.model_dump_json() + "\n" for item in items))
+    write_text(path, jsonl_text(items))
 
 
 def parse_jsonl(text: str, model: type[Model]) -> list[Model]:
@@ -100,23 +104,40 @@ class StageInput:
     data: bytes
 
 
+MISSING_FILE = "missing"  # the digest of an optional input that doesn't exist; not a hex digest
+
+
 def input_digests(inputs: Sequence[StageInput]) -> dict[str, str]:
     return {item.role: digest_of(item.data) for item in inputs}
 
 
-def stage_finished(directory: Path, stage: str, output: Path, inputs: Sequence[StageInput]) -> bool:
-    """Whether a stage's output was made from inputs with these contents.
+def output_finished(
+    directory: Path,
+    stage: str,
+    output: Path,
+    digests: Mapping[str, str],
+    dated_current: Callable[[], bool],
+) -> bool:
+    """Whether an output was made from inputs with these digests.
 
-    A stage output with no record at all was made before records existed: it keeps the date rule
-    over every input, until the stage runs again. A record that is unfinished or unreadable
+    An output with no record at all was made before records existed: it keeps the date rule
+    (`dated_current`) until the stage runs again. A record that is unfinished or unreadable
     counts as changed inputs, and so does a missing output.
     """
     if not output.exists():
         return False
     record = read_input_record(directory, stage)
     if record == "missing":
-        return is_current(output, *(item.path for item in inputs))
-    return record == input_digests(inputs)
+        return dated_current()
+    return record == dict(digests)
+
+
+def stage_finished(directory: Path, stage: str, output: Path, inputs: Sequence[StageInput]) -> bool:
+    """A stage whose inputs are all required files: the date rule covers every input."""
+    paths = [item.path for item in inputs]
+    return output_finished(
+        directory, stage, output, input_digests(inputs), lambda: is_current(output, *paths)
+    )
 
 
 def replace_rejected(run_dir: Path, stage: str, items: Sequence[RejectedSample]) -> None:

@@ -271,9 +271,7 @@ def run_command(
             target,
             judge_client=build_client(loaded.judge),
             force=force,
-            before_model_calls=lambda: _gate(
-                loaded, target, {"generate", "judge"}, yes=yes, trust_config=trust_config
-            ),
+            before_model_calls=lambda plan: _ask(plan, yes=yes, trust_config=trust_config),
         )
     for warning in result.warnings:
         typer.echo(printable(f"Warning: {warning}"), err=True)

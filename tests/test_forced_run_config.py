@@ -146,3 +146,41 @@ def test_a_forced_config_that_cannot_be_read_changes_nothing(
 
     assert existing.server.requests == []
     assert {p.name: p.read_bytes() for p in existing.run_dir.iterdir()} == files
+
+
+def test_refusing_a_forced_config_leaves_the_run_as_it_was(existing: ExistingRun) -> None:
+    files = {p.name: p.read_bytes() for p in existing.run_dir.iterdir()}
+    (existing.docs / "tea.md").write_text("# Tea\n\nGreen tea steeps for two minutes.\n")
+    new = existing.tmp_path / "new.yaml"
+    new.write_text(config_text("https://203.0.113.9:1/v1", "new-gen", "new-judge", "openai"))
+
+    result = existing.run("--force", "--config", str(new), user_input="n\n")
+
+    assert result.exit_code == 1
+    assert "No model calls were made." in result.output
+    assert {p.name: p.read_bytes() for p in existing.run_dir.iterdir()} == files
+
+
+def test_refusing_a_new_run_saves_no_settings(existing: ExistingRun) -> None:
+    existing.run_dir = existing.tmp_path / "another"
+    new = existing.tmp_path / "new.yaml"
+    new.write_text(config_text("https://203.0.113.9:1/v1", "new-gen", "new-judge", "openai"))
+
+    result = existing.run("--config", str(new), user_input="n\n")
+
+    assert "No model calls were made." in result.output
+    assert not existing.run_dir.exists()
+
+
+def test_agreeing_saves_the_forced_config_before_the_first_call(
+    existing: ExistingRun, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.delenv("OPENAI_API_KEY", raising=False)
+    new = existing.tmp_path / "new.yaml"
+    new.write_text(config_text(existing.host, "new-gen", "new-judge", "openai"))
+
+    result = existing.run("--force", "--config", str(new), user_input="y\n")
+
+    assert "OPENAI_API_KEY is not set" in result.output  # went on to the first call
+    saved = yaml.safe_load((existing.run_dir / "config.yaml").read_text())
+    assert saved["generator"]["model"] == "new-gen"

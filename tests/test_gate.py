@@ -145,8 +145,10 @@ def test_the_stage_commands_apply_the_same_rule(
     with serve({"choices": []}) as server:
         host = f"http://127.0.0.1:{server.server_port}/v1"
         model = f"{{provider: openai, model: m, host: '{host}', api_key_env: OTHER_SECRET}}"
-        invoke(tmp_path, f"generator: {model}\njudge: {model}\n", user_input="n\n")
+        config = tmp_path / "config.yaml"
+        config.write_text(f"generator: {model}\njudge: {model}\n")
         run_dir = str(tmp_path / "run")
+        CliRunner().invoke(app, ["ingest", run_dir, str(DOCS), "--config", str(config)])
 
         asked = CliRunner().invoke(app, [command, run_dir, "--yes"])
         before = list(server.requests)

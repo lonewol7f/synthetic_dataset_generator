@@ -10,7 +10,8 @@ from groundset.models.budget import CallBudget
 from groundset.models.client import ModelClient
 from groundset.pipeline import stages
 from groundset.pipeline.chunk import SOURCE_SUFFIXES
-from groundset.pipeline.records import ExportedSample, JudgedSample
+from groundset.pipeline.estimate import Estimate, estimate_chunks
+from groundset.pipeline.records import Chunk, ExportedSample, JudgedSample
 from groundset.pipeline.store import read_jsonl, read_rejected
 
 
@@ -82,17 +83,23 @@ def run(
     *,
     judge_client: ModelClient,
     force: bool = False,
-    before_model_calls: Callable[[], None] = lambda: None,
+    before_model_calls: Callable[[Estimate], None] = lambda plan: None,
 ) -> RunResult:
     """Run every stage in order. A stage whose output exists is skipped unless forced.
 
-    `before_model_calls` runs after ingest and before the first model call (the CLI gate).
+    `before_model_calls` gets the estimate before the first model call and before anything in
+    the run directory changes, so raising from it (the CLI gate) leaves the run as it was.
     """
     budget = CallBudget(config.max_calls)
     client = client.with_budget(budget)
     judge_client = judge_client.with_budget(budget)
-    ingested = stages.ingest(config, sources, run_dir, force=force)
-    before_model_calls()
+
+    def ask(chunks: list[Chunk]) -> None:
+        before_model_calls(estimate_chunks(config, chunks, {"generate", "judge"}))
+
+    ingested = stages.ingest(config, sources, run_dir, force=force, before_writing=ask)
+    if not ingested:
+        ask(read_jsonl(run_dir / stages.CHUNKS, Chunk))
     ran = {
         "ingest": ingested,
         "generate": stages.generate(config, client, run_dir, force=force),

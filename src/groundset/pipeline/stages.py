@@ -1,4 +1,4 @@
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
 from pathlib import Path
 
 import yaml
@@ -71,12 +71,21 @@ def _reviewed_since(run_dir: Path, output: Path) -> bool:
 # Each stage returns True when it ran and False when it skipped because its output exists.
 
 
-def ingest(config: Config, sources: list[Path], run_dir: Path, *, force: bool = False) -> bool:
+def ingest(
+    config: Config,
+    sources: list[Path],
+    run_dir: Path,
+    *,
+    force: bool = False,
+    before_writing: Callable[[list[Chunk]], None] = lambda chunks: None,
+) -> bool:
+    """`before_writing` gets the new chunks; when it raises, the run directory stays as it was."""
     if _is_current(run_dir, CHUNKS) and not force:
         return False
+    chunks = [chunk for path in sources for chunk in chunk_document(path, config.chunk_token_cap)]
+    before_writing(chunks)
     run_dir.mkdir(parents=True, exist_ok=True)
     (run_dir / CONFIG).write_text(yaml.safe_dump(config.model_dump(mode="json")))
-    chunks = [chunk for path in sources for chunk in chunk_document(path, config.chunk_token_cap)]
     write_jsonl(run_dir / CHUNKS, chunks)
     return True
 

@@ -54,11 +54,7 @@ def _failure(number: int, sample: ExportedSample, saved: AnswerVerdict) -> str:
 
 
 def failures_markdown(samples: Sequence[ExportedSample], verdicts: Sequence[AnswerVerdict]) -> str:
-    """Every not-correct and missing sample by type; a sample with no verdict is not a failure.
-
-    A verdict whose id is not among `samples` (an older benchmark) is left out: without the
-    sample there is no question, gold answer or source document to show.
-    """
+    """Every not-correct and missing sample by type; a sample with no verdict is not a failure."""
     by_id = {v.id: v for v in verdicts}
     parts = ["# Failures"]
     listed = False
@@ -66,9 +62,7 @@ def failures_markdown(samples: Sequence[ExportedSample], verdicts: Sequence[Answ
         wrong = [
             (s, by_id[s.id])
             for s in samples
-            if s.sample_type == sample_type
-            and s.id in by_id
-            and by_id[s.id].verdict in ("not_correct", "missing")
+            if s.sample_type == sample_type and by_id[s.id].verdict in ("not_correct", "missing")
         ]
         if wrong:
             listed = True

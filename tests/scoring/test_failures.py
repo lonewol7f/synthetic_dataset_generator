@@ -4,7 +4,7 @@ from pathlib import Path
 import pytest
 
 from tests.scoring.conftest import sample, verdict
-from tests.scoring.test_score import Setup, older_than
+from tests.scoring.test_score import Setup, keep_as_finished
 
 
 def failures_text(tmp_path: Path) -> str:
@@ -138,7 +138,7 @@ def test_an_interrupted_score_leaves_no_old_failures_file_to_pass_for_current(
     assert not (tmp_path / "answers.score" / "failures.md").exists()
 
 
-def test_a_verdict_whose_id_left_the_benchmark_is_left_out_without_a_crash(
+def test_a_verdict_whose_id_left_the_benchmark_is_judged_again_and_left_out(
     tmp_path: Path,
 ) -> None:
     setup = Setup(tmp_path, [sample(1), sample(2)])
@@ -149,11 +149,11 @@ def test_a_verdict_whose_id_left_the_benchmark_is_left_out_without_a_crash(
     setup.answers.write_text(
         json.dumps({"id": "s1", "question": "Question 1?", "answer": "Pipeline s1"}) + "\n"
     )
-    for path in (setup.benchmark, setup.answers, setup.config):
-        older_than(path, tmp_path / "answers.score" / "verdicts.jsonl")
+    keep_as_finished(setup, tmp_path / "answers.score")
 
-    setup.run([])
+    _, backend = setup.run([verdict(False)])
 
+    assert len(backend.prompts) == 1
     text = failures_text(tmp_path)
     assert "Question 1?" in text and "Question 2?" not in text
 

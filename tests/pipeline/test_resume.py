@@ -6,7 +6,7 @@ from groundset.models.client import ModelClient
 from groundset.models.stub import StubBackend
 from groundset.pipeline import stages
 from groundset.pipeline.runner import run
-from groundset.pipeline.stages import MissingInputError
+from groundset.pipeline.store import MissingInputError
 from tests.pipeline.conftest import judge_reply, make_config, read_jsonl, reply
 
 STAGES = ["ingest", "generate", "dedup", "judge", "export"]

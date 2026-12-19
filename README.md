@@ -129,7 +129,7 @@ groundset judge runs/RUN
 groundset export runs/RUN --format csv
 ```
 
-Stages that already finished are skipped. `--force` on a stage command reruns that stage and everything after it; on `run` it reruns every stage. `groundset run ./docs --run-dir runs/RUN` resumes a run. Text PDFs only: a page without extractable text stops the run and names the file and page, since there is no OCR.
+`ingest` is skipped once the chunks exist, so a changed document or seed file needs a new run or `--force` on `run`, and a changed config needs a new run or `--force` on `run` together with `--config` (the config you pass is then saved as the run's settings). Without `--force` a resumed run keeps the settings saved in its directory, also when you pass `--config`. Every later finished stage is skipped while the run directory files it reads have the same contents as when it ran; file dates do not matter, and an interrupted `generate` or `judge` continues only under the same rule. Changed review decisions change the next export. `--force` on a stage command does that stage again, and the later stages run again only if its output changed; `--force` on `run` does every stage again. `groundset run ./docs --run-dir runs/RUN` resumes a run. Text PDFs only: a page without extractable text stops the run and names the file and page, since there is no OCR.
 
 ## Config
 
@@ -229,7 +229,7 @@ The output goes in a folder beside the answers file, named after it (`answers.js
 - `verdicts.jsonl` has one answer verdict per sample: the sample id and type, the pipeline answer, the verdict, the judge's reason, the judge model and the rubric version.
 - `failures.md` lists the samples that were not correct or had no answer, grouped by sample type, with the question, gold answer, pipeline answer, reason and source document.
 
-An interrupted score continues where it stopped, and a finished one makes no model calls. A newer benchmark, answers file or config file, or `--force`, judges every sample again.
+An interrupted score continues where it stopped, and a finished one makes no model calls, as long as the benchmark file, the answers file and the judge settings (provider, model, host, think and temperature) have the same contents as when the verdicts were made. File dates do not matter. Any other change to the config keeps the verdicts, and raising `max_calls` continues a score that stopped at the limit. If a file or a judge setting has changed, or you pass `--force`, every sample is judged again.
 
 A score is the judge's opinion, not a measurement. To check it, read about 20 verdicts in `verdicts.jsonl`, some of each sample type. Look up each verdict's `id` in `benchmark.jsonl` and compare the pipeline answer with its `question`, `answer` and `chunk_text`. Include verdicts marked `correct`, since `failures.md` does not list those. See whether you agree with the reasons. A match on the source text is not proof that the passage held the answer.
 

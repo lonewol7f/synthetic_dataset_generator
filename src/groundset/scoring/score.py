@@ -1,5 +1,6 @@
 """Mark a pipeline's answers against a benchmark with the judge model."""
 
+import json
 from collections import Counter
 from collections.abc import Callable
 from pathlib import Path
@@ -7,12 +8,21 @@ from typing import Literal, get_args
 
 from pydantic import BaseModel
 
-from groundset.config import load_config
+from groundset.config import ModelConfig, load_config
 from groundset.models.budget import CallBudget, MaxCallsReached
 from groundset.models.client import InvalidOutput, ModelClient
 from groundset.pipeline.estimate import Estimate, estimate_scoring
 from groundset.pipeline.records import ExportedSample, SampleType
-from groundset.pipeline.store import Progress, is_current, read_jsonl, write_jsonl, write_text
+from groundset.pipeline.store import (
+    Progress,
+    digest_of,
+    inputs_unchanged,
+    mark_unfinished,
+    read_jsonl,
+    save_input_record,
+    write_jsonl,
+    write_text,
+)
 from groundset.prompts import fill
 from groundset.scoring.failures import FAILURES, failures_markdown
 from groundset.scoring.inputs import PipelineAnswer, read_answers, read_benchmark
@@ -163,13 +173,35 @@ def _retrieval(
         found = found_in(given.retrieved, sample.chunk_text, overlap)
         figures.total += 1
         figures.retrieved += found
-        saved = verdict_by_id.get(sample.id)  # old saved verdicts can lack a sample
-        if saved is not None and saved.verdict == "not_correct":
+        if verdict_by_id[sample.id].verdict == "not_correct":
             if found:
                 figures.wrong_with_source += 1
             else:
                 figures.wrong_without_source += 1
     return figures
+
+
+def input_digests(benchmark_digest: str, answers_digest: str, judge: ModelConfig) -> dict[str, str]:
+    """One digest per input role: the two files' bytes and the judge settings after defaults."""
+    settings = judge.model_dump(include={"provider", "model", "host", "think", "temperature"})
+    return {
+        "benchmark": benchmark_digest,
+        "answers": answers_digest,
+        "judge": digest_of(json.dumps(settings, sort_keys=True).encode()),
+    }
+
+
+def _finished_verdicts(path: Path, samples: list[ExportedSample]) -> list[AnswerVerdict] | None:
+    """The saved verdicts of a finished score, or `None` when the file is damaged.
+
+    Damaged is: a line that can't be read, or not exactly one verdict for each sample.
+    """
+    try:
+        verdicts = read_jsonl(path, AnswerVerdict)
+    except (OSError, ValueError):  # not UTF-8, or a line that isn't a verdict
+        return None
+    wanted = Counter(sample.id for sample in samples)
+    return verdicts if Counter(v.id for v in verdicts) == wanted else None
 
 
 def score(
@@ -187,46 +219,57 @@ def score(
     `failures.md` lists the wrong and missing answers; it is rewritten on every call and
     removed with the old verdicts, so an old one never stands for a current score.
     Each verdict is saved as it is made, so a second call judges only the samples without one.
-    A finished score makes no calls. When the benchmark, the answers or the config file is
-    newer than the saved verdicts, or `force` is set, every sample is judged again.
+    A finished score makes no calls. When the contents of the benchmark or the answers file, or
+    the judge's settings, differ from those the verdicts were made from, or `force` is set,
+    every sample is judged again; file dates do not count. The saved progress of an interrupted
+    score is kept on the same rule, so one result never mixes verdicts on two answers files.
     `before_model_calls` gets the estimate for the samples to be judged, after both inputs are
     checked and before anything is deleted or any model is called; it is skipped when there is
     nothing to judge. Like `groundset.run`, `score` itself does not ask first.
     """
     loaded = load_config(config)
-    samples = read_benchmark(benchmark)
-    answers_by_id = read_answers(answers, samples)
+    samples, benchmark_digest = read_benchmark(benchmark)
+    answers_by_id, answers_digest = read_answers(answers, samples)
     budget = CallBudget(loaded.max_calls)
     client = client.with_budget(budget)
     out_dir = out or answers.parent / f"{answers.stem}.score"
-    inputs = (benchmark, answers, config)
-    if not force and is_current(out_dir / VERDICTS, *inputs):
-        verdicts = read_jsonl(out_dir / VERDICTS, AnswerVerdict)
+    digests = input_digests(benchmark_digest, answers_digest, loaded.judge)
+    finished = None
+    if not force and (out_dir / VERDICTS).exists() and inputs_unchanged(out_dir, STAGE, digests):
+        finished = _finished_verdicts(out_dir / VERDICTS, samples)
+    if finished is not None:
+        verdicts = finished
     else:
         saved = Progress.saved(
-            out_dir, STAGE, *inputs, force=force, unit=AnswerVerdict, key=_verdict_id
+            out_dir, STAGE, digests=digests, force=force, unit=AnswerVerdict, key=_verdict_id
         )
         plan = estimate_scoring(loaded, _to_judge(samples, answers_by_id, set(saved)))
         if plan.calls:
             before_model_calls(plan)
         out_dir.mkdir(parents=True, exist_ok=True)
-        (out_dir / VERDICTS).unlink(missing_ok=True)  # old ones must not pass for finished
+        mark_unfinished(out_dir, STAGE)  # a stop from here on must not pass for finished
+        (out_dir / VERDICTS).unlink(missing_ok=True)
         (out_dir / FAILURES).unlink(missing_ok=True)
         progress = Progress(
-            out_dir, STAGE, *inputs, force=force, unit=AnswerVerdict, key=_verdict_id
+            out_dir, STAGE, digests=digests, force=force, unit=AnswerVerdict, key=_verdict_id
         )
         try:
             verdicts = _judge_all(samples, answers_by_id, client, progress)
         except MaxCallsReached as err:
+            again = (
+                "Run the command again without --force to continue"
+                if force
+                else "Run the same command again to continue"
+            )
             raise MaxCallsReached(
                 f"Reached max_calls ({loaded.max_calls}) after {budget.used} model calls. "
-                f"The verdicts made so far are saved in {progress.path}. Run the same command "
-                "again to continue; the budget restarts. Raising max_calls in the config file "
-                "also works, but a changed config file is newer than the saved verdicts, so "
-                "every sample is judged again."
+                f"The verdicts made so far are saved in {progress.path}. {again}; the budget "
+                "restarts. The saved verdicts are also kept when max_calls is raised in the "
+                "config file."
             ) from err
         write_jsonl(out_dir / VERDICTS, verdicts)
         progress.finish()
+        save_input_record(out_dir, STAGE, digests)
     write_text(out_dir / FAILURES, failures_markdown(samples, verdicts))  # a finished score too
     counts: dict[SampleType, Counter[str]] = {}
     for v in verdicts:

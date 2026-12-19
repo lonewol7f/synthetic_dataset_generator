@@ -93,6 +93,37 @@ def test_the_answers_file_the_readme_example_writes_is_accepted_by_score(
     assert json.loads(first)["question"] == odd.question
 
 
+def test_the_score_section_describes_contents_and_not_dates_and_that_max_calls_continues() -> None:
+    text = section("Score your pipeline")
+
+    assert "newer benchmark" not in text
+    assert "same contents" in text
+    assert "judge settings" in text
+    assert "raising `max_calls`" in text
+    assert "continues a score" in text
+    assert "`--force`" in text
+
+
+def test_the_quick_start_describes_skipped_stages_by_contents_and_force_by_changed_output() -> None:
+    text = section("Quick start")
+
+    assert "same contents" in text
+    assert "`ingest` is skipped once the chunks exist" in text
+    assert "newer" not in text
+    assert "changed review decisions" in text
+    assert "again only if its output changed" in text
+    assert "`--force` on `run` does every stage again" in text
+    assert "--run-dir runs/run` resumes a run" in text
+
+
+def test_the_quick_start_says_a_changed_config_needs_force_with_config_on_run() -> None:
+    text = " ".join(section("Quick start").split())
+
+    assert "a changed config needs a new run or `--force` on `run` together with `--config`" in text
+    assert "without `--force` a resumed run keeps the settings saved in its directory" in text
+    assert "or config needs" not in text
+
+
 def test_the_score_section_says_scores_are_opinions_and_how_to_check_them() -> None:
     text = section("Score your pipeline")
 

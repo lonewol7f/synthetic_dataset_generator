@@ -10,6 +10,7 @@ from groundset.config import load_config
 from groundset.models.factory import build_client
 from tests.models.fake_server import serve
 from tests.scoring.conftest import sample, saved_verdicts, verdict, write_inputs
+from tests.scoring.test_score import older_than
 
 
 def local_config(host: str) -> str:
@@ -322,3 +323,20 @@ def test_the_last_line_names_the_failures_file_it_wrote(tmp_path: Path) -> None:
     path = tmp_path / "answers.score" / "failures.md"
     assert result.output.splitlines()[-1] == f"Failures: {path}"
     assert "Question 1?" in path.read_text()
+
+
+def test_two_answers_files_with_one_out_folder_each_print_their_own_result(
+    tmp_path: Path,
+) -> None:
+    with serve({"message": {"content": verdict(True)}}) as server:
+        benchmark, answers, config = files(tmp_path, f"http://127.0.0.1:{server.server_port}")
+        out = ("--out", str(tmp_path / "shared"))
+        _, first = invoke(benchmark, answers, config, flags=out)
+        blanks = tmp_path / "blank.jsonl"
+        blanks.write_text('{"id": "s1", "question": "Question 1?", "answer": ""}\n')
+        older_than(blanks, tmp_path / "shared" / "verdicts.jsonl")
+
+        _, second = invoke(benchmark, blanks, config, flags=out)
+
+    assert first[-1] == "overall 2/2 100% missing: 0 no verdict: 0"
+    assert second[-1] == "overall 0/2 0% missing: 2 no verdict: 0"

@@ -7,7 +7,7 @@ import pytest
 from groundset import ScoreResult
 from groundset.scoring.inputs import AnswersFileError
 from tests.scoring.conftest import CONFIG, sample, verdict, write_inputs
-from tests.scoring.test_score import Setup, older_than
+from tests.scoring.test_score import Setup, keep_as_finished
 
 CHUNK = "one two three four five six seven eight nine ten"
 UNRELATED = "red green blue yellow orange purple pink brown black white"
@@ -175,7 +175,7 @@ def test_the_figures_cover_only_the_lines_that_have_the_field(tmp_path: Path) ->
     assert figures(result) == (1, 2, 1, 1)
 
 
-def test_a_saved_verdict_set_that_lacks_a_sample_of_the_current_files_does_not_crash(
+def test_a_saved_verdict_set_that_lacks_a_sample_of_the_current_files_is_judged_again(
     tmp_path: Path,
 ) -> None:
     setup = Setup(tmp_path, [sample(1)])
@@ -186,12 +186,11 @@ def test_a_saved_verdict_set_that_lacks_a_sample_of_the_current_files_does_not_c
         for s in (sample(1), sample(2))
     ]
     setup.answers.write_text("\n".join(json.dumps(line) for line in lines) + "\n")
-    for path in (setup.benchmark, setup.answers, setup.config):
-        older_than(path, tmp_path / "answers.score" / "verdicts.jsonl")
+    keep_as_finished(setup, tmp_path / "answers.score")
 
-    result, backend = setup.run([])
+    result, backend = setup.run([verdict(True), verdict(True)])
 
-    assert backend.prompts == []
+    assert len(backend.prompts) == 2
     assert figures(result) == (2, 2, 0, 0)
 
 

@@ -25,7 +25,12 @@ class Estimate(BaseModel):
 
 def estimate(config: Config, run_dir: Path, which: set[Literal["generate", "judge"]]) -> Estimate:
     """Model calls and tokens the given stages would use, from the chunks already written."""
-    chunks = read_jsonl(run_dir / stages.CHUNKS, Chunk)
+    return estimate_chunks(config, read_jsonl(run_dir / stages.CHUNKS, Chunk), which)
+
+
+def estimate_chunks(
+    config: Config, chunks: list[Chunk], which: set[Literal["generate", "judge"]]
+) -> Estimate:
     words = sum(len(chunk.text.split()) for chunk in chunks)
     calls = tokens = 0
     words_per_chunk = words / max(len(chunks), 1)

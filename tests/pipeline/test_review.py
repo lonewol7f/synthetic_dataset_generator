@@ -190,7 +190,7 @@ def test_saving_a_rejection_without_a_reason_is_refused(tmp_path: Path) -> None:
     assert not (tmp_path / "review_decisions.jsonl").exists()
 
 
-def test_judging_again_clears_review_rejections_until_the_next_export(
+def test_judging_again_with_other_verdicts_clears_review_rejections_until_the_next_export(
     kettle: Path, tmp_path: Path
 ) -> None:
     run_dir = tmp_path / "run-1"
@@ -198,6 +198,7 @@ def test_judging_again_clears_review_rejections_until_the_next_export(
     decide(run_dir, {"sample_id": ids[0], "verdict": "reject", "note": "wrong"})
     export_again(kettle, run_dir)
 
-    judge(make_config(), ModelClient(StubBackend([judge_reply()] * 3)), run_dir, force=True)
+    other_verdicts = ModelClient(StubBackend([judge_reply(clarity=4)] * 3))
+    judge(make_config(), other_verdicts, run_dir, force=True)
 
     assert rejected_in_review(run_dir) == []

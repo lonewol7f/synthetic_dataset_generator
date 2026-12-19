@@ -15,6 +15,7 @@ import streamlit as st
 
 from groundset.pipeline.review import ReviewDecision, review_items, save_decision
 from groundset.pipeline.stages import CHUNKS, JUDGED
+from groundset.pipeline.store import MissingInputError
 
 
 def _show(text: str, height: int | Literal["content"] = "content") -> None:
@@ -27,7 +28,10 @@ def main(run_dir: Path) -> None:
     st.set_page_config(page_title="groundset review", layout="centered")
     try:
         items = review_items(run_dir, JUDGED, CHUNKS)
-    except (OSError, KeyError, ValueError) as err:
+    except MissingInputError as err:
+        st.text(str(err))  # plain text: the message holds the run directory's path
+        return
+    except (OSError, ValueError) as err:
         st.error("Cannot read this run.")
         _show(f"{run_dir}\n{err!r}")
         return

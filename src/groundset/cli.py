@@ -16,7 +16,8 @@ from groundset.pipeline.estimate import Estimate, estimate
 from groundset.pipeline.export import MissingExtraError
 from groundset.pipeline.runner import NoSourcesError, find_sources, new_run_dir, run
 from groundset.pipeline.seeds import SeedError
-from groundset.pipeline.stages import JUDGED, MissingInputError, require
+from groundset.pipeline.stages import JUDGED
+from groundset.pipeline.store import MissingInputError, require
 from groundset.review.launch import PORT, UntrustedRunDirError, launch
 from groundset.scoring.inputs import AnswersFileError, BenchmarkFileError
 from groundset.scoring.score import Tally, score
@@ -73,7 +74,7 @@ def _gate(
     trust_config: bool,
 ) -> None:
     """Before any call to a gated model: show calls, tokens, host and key variable, then ask."""
-    stages.require(run_dir, stages.CHUNKS, "ingest")
+    require(run_dir, stages.CHUNKS, "ingest")
     _ask(estimate(config, run_dir, used), yes=yes, trust_config=trust_config)
 
 
@@ -208,6 +209,7 @@ def review_command(run_dir: RunDirArg) -> None:
     """Review judged samples in a local browser app: accept, reject or edit each one."""
     with _friendly_errors():
         require(run_dir, JUDGED, "judge")
+        require(run_dir, stages.CHUNKS, "ingest")
         banner = f"Review app: http://localhost:{PORT} (Ctrl+C to stop)"
         launch(run_dir, before_start=lambda: typer.echo(banner))
 
@@ -236,7 +238,13 @@ def export_command(
 @app.command("run")
 def run_command(
     folder: Annotated[Path, typer.Argument(help="Folder of Markdown or PDF source documents.")],
-    config: ConfigOpt = Path("groundset.yaml"),
+    config: Annotated[
+        Path | None,
+        typer.Option(
+            help="YAML config file, default groundset.yaml. On an existing run directory it "
+            "applies only with --force; otherwise the run keeps its saved settings."
+        ),
+    ] = None,
     runs_dir: Annotated[Path, typer.Option(help="Where new run directories are created.")] = Path(
         "runs"
     ),
@@ -250,7 +258,10 @@ def run_command(
     """Run every stage, skipping stages that already finished."""
     with _friendly_errors():
         resuming = run_dir is not None and (run_dir / stages.CONFIG).exists()
-        loaded = stages.load_run_config(run_dir) if resuming and run_dir else load_config(config)
+        if resuming and run_dir and not (force and config is not None):
+            loaded = stages.load_run_config(run_dir)
+        else:
+            loaded = load_config(config or Path("groundset.yaml"))
         sources = find_sources(folder)
         target = run_dir or new_run_dir(runs_dir)
         result = run(
@@ -260,9 +271,7 @@ def run_command(
             target,
             judge_client=build_client(loaded.judge),
             force=force,
-            before_model_calls=lambda: _gate(
-                loaded, target, {"generate", "judge"}, yes=yes, trust_config=trust_config
-            ),
+            before_model_calls=lambda plan: _ask(plan, yes=yes, trust_config=trust_config),
         )
     for warning in result.warnings:
         typer.echo(printable(f"Warning: {warning}"), err=True)
